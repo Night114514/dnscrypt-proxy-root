@@ -4027,7 +4027,7 @@ test_webui_relative_assets_and_android_source_invariants() {
     fail "DNS mode state migration trusts the proxy-writable config directory"
     return 1
   fi
-  assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'healthy|degraded)' \
+  assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'healthy|degraded|ipv6_dns_blocked)' \
     "watchdog does not preserve locally healthy service during upstream degradation" || return 1
   assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'probe-upstream' \
     "watchdog does not record upstream reachability separately"
