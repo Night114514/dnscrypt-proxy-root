@@ -960,6 +960,63 @@ test_subscription_section_replacement_and_failure_rollback() {
     "subscription download did not exercise BusyBox wget fallback"
 }
 
+# Prints the rules between the managed markers without comment lines.
+managed_subscription_rules() {
+  sed -n '/^## BEGIN dnscrypt-proxy-root managed subscriptions$/,/^## END dnscrypt-proxy-root managed subscriptions$/p' \
+    "$MODULE_DIR/config/blocked-names.txt" | grep -v '^#'
+}
+
+test_subscription_formats_become_blocking_rules() {
+  printf '%s\n' '[{"url":"https://lists.example/mixed.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  {
+    printf '\357\273\277[Adblock Plus 2.0]\r\n'
+    printf '%s\r\n' '! Title: mixed list' '# hosts comment' '' \
+      '127.0.0.1 localhost' '::1 ip6-localhost' '0.0.0.0 0.0.0.0' \
+      '0.0.0.0 hosts-v4.example' ':: hosts-v4.example' \
+      '127.0.0.1	hosts-a.example hosts-b.example # two names' \
+      '140.82.112.3 mapped.example' \
+      '||adblock.example^' '||Important.Example^$important' '||zip^' \
+      '||third-party.example^$third-party' '||path.example/ads^' '||ads*.wild.example^' \
+      '||removed.example^' '||sub.removed.example^' '@@||removed.example^' \
+      '||disabled.example^' '||disabled.example^$badfilter' \
+      '/^ads[0-9]+\./' 'regex: `^ads[0-9`' 'page.example##.banner' \
+      'plain.example' 'plain.example' '*.wildcard.example' '.dotted.example' \
+      '=exact.example' 'tracker[0-9].example' 'ads.*' '*.*' 'open[0-9.example' \
+      'not a rule' 'word'
+  } > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  status=$?
+  assert_eq 0 "$status" "mixed subscription was not applied: $output" || return 1
+  expected=$(printf '%s\n' hosts-v4.example hosts-a.example hosts-b.example \
+    adblock.example important.example zip plain.example wildcard.example dotted.example \
+    '=exact.example' 'tracker[0-9].example' 'ads.*')
+  assert_eq "$expected" "$(managed_subscription_rules)" \
+    'subscription formats were not converted to dnscrypt-proxy rules' || return 1
+  assert_contains "$output" 'Subscription 1: 12 rules' 'converted rule count is not reported' || return 1
+  assert_contains "$output" 'unsupported lines skipped' 'skipped lines are not reported'
+}
+
+test_subscription_without_usable_rules_is_rejected() {
+  printf '%s\n' 'manual.example' > "$MODULE_DIR/config/blocked-names.txt"
+  cp "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/old-list"
+  printf '%s\n' '[{"url":"https://lists.example/page.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  printf '%s\n' '<!DOCTYPE html>' '<html><body>' 'Please sign in' '</body></html>' \
+    > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  status=$?
+  [ "$status" -ne 0 ] || fail 'a list without usable rules was reported as applied' || return 1
+  assert_contains "$output" 'previous blocklist was kept' 'rejection does not say the old list is kept' || return 1
+  assert_contains "$output" 'subscription 1 has no usable rules' 'rejection reason is missing' || return 1
+  "$HOST_CMP" -s "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/old-list" \
+    || fail 'a rejected list changed the canonical blocklist'
+}
+
 test_dynamic_nx_log_path_and_disabled_nx_log() {
   config_file="$MODULE_DIR/config/dnscrypt-proxy.toml"
   printf '%s\n' \
@@ -3927,6 +3984,8 @@ run_case 'imports validate and transact one complete generation' test_import_sch
 run_case 'save-and-apply restarts or restores the working list' test_save_list_apply_restarts_and_rolls_back_as_one_operation
 run_case 'query stats follow the official TSV fields and emit valid JSON' test_query_stats_matches_official_tsv_contract
 run_case 'subscription section replacement and failed-download rollback' test_subscription_section_replacement_and_failure_rollback
+run_case 'subscription formats become blocking rules' test_subscription_formats_become_blocking_rules
+run_case 'subscription without usable rules is rejected' test_subscription_without_usable_rules_is_rejected
 run_case 'custom and disabled nx_log paths are honored' test_dynamic_nx_log_path_and_disabled_nx_log
 run_case 'DNS diagnostics use one bounded local and direct query' test_dns_test_uses_one_bounded_local_and_direct_query
 run_case 'resolver RTTs are parsed from the real proxy logs' test_resolver_rtt_log_parsing

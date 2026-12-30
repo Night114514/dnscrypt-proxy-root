@@ -14,7 +14,7 @@ ACTIVE_RESOLVERS_STATE="$RUN_DIR/active-resolvers.state"
 # Backend resource budgets (decoded bytes); keep transport policy separate.
 CONFIG_MAX_BYTES=65536
 SUBSCRIPTION_MAX_ENABLED=32
-SUBSCRIPTION_DOWNLOAD_MAX_BYTES=10485760
+SUBSCRIPTION_DOWNLOAD_MAX_BYTES=33554432
 SUBSCRIPTION_TOTAL_MAX_BYTES=33554432
 SUBSCRIPTION_GENERATED_MAX_BYTES=33554432
 SUBSCRIPTION_FINAL_MAX_BYTES=33554432
@@ -3755,8 +3755,107 @@ save_list_b64() {
 }
 
 cleanup_subscription_transaction() {
-  rm -f "$_pairs_file" "$_download_file" "$_generated_file" \
+  rm -f "$_pairs_file" "$_download_file" "$_counts_file" "$_generated_file" \
     "$_user_file" "$_final_file"
+}
+
+# Convert one downloaded list to dnscrypt-proxy name rules on stdout. Hosts files,
+# Adblock/AdGuard domain rules, plain domains and dnscrypt-proxy's own exact and
+# wildcard rules are accepted. dnscrypt-proxy silently never matches a line in any
+# other syntax, so such lines are counted instead of being passed through.
+# $2 receives "<rules> <duplicates> <unsupported lines>".
+#
+# The list is read twice: the first pass collects Adblock exceptions. They only
+# cancel rules for the same domain or its subdomains, because dnscrypt-proxy
+# cannot exempt a subdomain from a blocked parent inside the blocklist.
+normalize_subscription_list() {
+  LC_ALL=C awk -v counts="$2" '
+    function domain(name) {
+      sub(/\.$/, "", name)
+      if (length(name) > 253 || name !~ /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/ \
+          || name !~ /\.[a-z0-9-]*[a-z][a-z0-9-]*$/) return ""
+      return name
+    }
+    # "||name^" is a domain or a whole TLD. Sets the global "modifiers".
+    function adblock_domain(rule,   at) {
+      modifiers = ""
+      at = index(rule, "$")
+      if (at) { modifiers = substr(rule, at + 1); rule = substr(rule, 1, at - 1) }
+      sub(/^\|\|/, "", rule)
+      sub(/\^?\|?$/, "", rule)
+      return rule ~ /^[a-z][a-z0-9-]+$/ ? rule : domain(rule)
+    }
+    function exempted(name,   at) {
+      if (name in disabled) return 1
+      while (exceptions) {
+        if (name in allowed) return 1
+        at = index(name, ".")
+        if (!at) return 0
+        name = substr(name, at + 1)
+      }
+      return 0
+    }
+    function emit(rule) {
+      if (rule in seen) { duplicates++; return }
+      seen[rule] = 1
+      if (exempted(rule)) return
+      print rule
+      rules++
+    }
+    {
+      line = tolower($0)
+      if (FNR == 1) sub(/^[^ -~]+/, "", line) # UTF-8 byte order mark
+      gsub(/^[ \t]+|[ \t\r]+$/, "", line)
+      if (line == "" || line ~ /^[#!]/ || line ~ /^\[.*\]$/) next
+    }
+    pass == 1 {
+      if (line ~ /^@@\|\|/) {
+        name = adblock_domain(substr(line, 3))
+        if (name != "" && (modifiers == "" || modifiers == "important")) {
+          allowed[name] = 1; exceptions = 1
+        }
+      } else if (line ~ /^\|\|.*\$badfilter$/) {
+        name = adblock_domain(line)
+        if (name != "" && modifiers == "badfilter") disabled[name] = 1
+      }
+      next
+    }
+    line ~ /^@@/ {
+      name = adblock_domain(substr(line, 3))
+      if (!(name in allowed)) unsupported++
+      next
+    }
+    line ~ /^\|\|/ {
+      name = adblock_domain(line)
+      if (name != "" && (modifiers == "" || modifiers == "important")) emit(name)
+      else if (modifiers != "badfilter") unsupported++
+      next
+    }
+    {
+      sub(/[ \t]+#.*$/, "", line)
+      fields = split(line, field, /[ \t]+/)
+      if (fields > 1) {
+        found = 0
+        if (field[1] ~ /^(0\.0\.0\.0|127\.0\.0\.1|0|::|::0|::1|0:0:0:0:0:0:0:[01])$/) {
+          for (i = 2; i <= fields; i++) {
+            name = domain(field[i])
+            if (name != "" && name != "localhost.localdomain") { emit(name); found = 1 }
+          }
+        }
+        if (!found) unsupported++
+        next
+      }
+      # "*.name" and ".name" are the same suffix rule as "name".
+      name = line
+      sub(/^\*?\./, "", name)
+      if (domain(name) != "") emit(domain(name))
+      else if (line ~ /^=/ && domain(substr(line, 2)) != "") emit(line)
+      else if (line ~ /[*?[]/ && line ~ /[a-z0-9][a-z0-9]/ \
+          && line ~ /^([a-z0-9_.*?-]|\[\^?[a-z0-9_-]+\])+$/) emit(line)
+      else unsupported++
+    }
+    END { print rules + 0, duplicates + 0, unsupported + 0 > counts }
+  ' pass=1 "$1" pass=2 "$1"
 }
 
 subscription_file_within_limit() {
@@ -3778,6 +3877,7 @@ apply_subscriptions() {
   _end_marker='## END dnscrypt-proxy-root managed subscriptions'
   _pairs_file="$RUN_DIR/subscription-pairs.$$"
   _download_file="$RUN_DIR/subscription-download.$$"
+  _counts_file="$RUN_DIR/subscription-counts.$$"
   _generated_file="$RUN_DIR/subscription-generated.$$"
   _user_file="$RUN_DIR/subscription-user.$$"
   _final_file="$RUN_DIR/subscription-final.$$"
@@ -3816,22 +3916,24 @@ apply_subscriptions() {
   fi
   _i=0
   _subs_total=0
+  _subs_summary=
   _download_failed=0
+  _download_reason="the download metadata could not be processed"
   while IFS='|' read -r _url _en; do
     [ "$_en" = "true" ] || continue
     [ -n "$_url" ] || continue
     case "$_url" in
       https://*) ;;
-      *) log_msg "$CONTROL_LOG" "Subscription URLs must use HTTPS."; _download_failed=1; break ;;
+      *) _download_reason="subscription URLs must use HTTPS"; _download_failed=1; break ;;
     esac
     # Only allow URLs built from safe characters. The URL is quoted as well, so
     # it cannot become a downloader option or shell expression.
     case "$_url" in
-      *[!a-zA-Z0-9:/._?=\&%~+#@,-]*) log_msg "$CONTROL_LOG" "Skipping unsafe subscription URL."; _download_failed=1; break ;;
+      *[!a-zA-Z0-9:/._?=\&%~+#@,-]*) _download_reason="a subscription URL contains unsafe characters"; _download_failed=1; break ;;
     esac
     _i=$((_i + 1))
     if ! download_file "$_url" "$_download_file" || [ ! -s "$_download_file" ]; then
-      log_msg "$CONTROL_LOG" "Failed to download subscription $_i."
+      _download_reason="subscription $_i could not be downloaded"
       _download_failed=1
       break
     fi
@@ -3842,24 +3944,38 @@ apply_subscriptions() {
     _subs_total=$((_subs_total + _download_size))
     if [ "$_download_size" -gt "$SUBSCRIPTION_DOWNLOAD_MAX_BYTES" ] \
       || [ "$_subs_total" -gt "$SUBSCRIPTION_TOTAL_MAX_BYTES" ]; then
-      log_msg "$CONTROL_LOG" "Subscription $_i exceeds the individual or cumulative download size limit."
+      _download_reason="subscription $_i exceeds the individual or cumulative download size limit"
       _download_failed=1
       break
     fi
+    _subs_rules=0
     if ! printf '# subscription-%d: %s\n' "$_i" "$_url" >> "$_generated_file" \
-      || ! awk '{ sub(/\r$/, ""); if ($0 !~ /^[[:space:]]*($|#|!)/) print }' \
-        "$_download_file" >> "$_generated_file" \
-      || ! subscription_file_within_limit "$_generated_file" "$SUBSCRIPTION_GENERATED_MAX_BYTES"; then
+      || ! normalize_subscription_list "$_download_file" "$_counts_file" >> "$_generated_file" \
+      || ! read -r _subs_rules _subs_duplicates _subs_unsupported < "$_counts_file"; then
+      _download_reason="subscription $_i could not be converted"
       _download_failed=1
       break
     fi
+    if [ "$_subs_rules" -eq 0 ]; then
+      _download_reason="subscription $_i has no usable rules (expected a hosts, Adblock domain or plain domain list)"
+      _download_failed=1
+      break
+    fi
+    if ! subscription_file_within_limit "$_generated_file" "$SUBSCRIPTION_GENERATED_MAX_BYTES"; then
+      _download_reason="the converted subscriptions exceed the size limit"
+      _download_failed=1
+      break
+    fi
+    _subs_summary="${_subs_summary}Subscription $_i: $_subs_rules rules, $_subs_duplicates duplicates, $_subs_unsupported unsupported lines skipped.
+"
   done < "$_pairs_file"
-  rm -f "$_pairs_file" "$_download_file"
+  rm -f "$_pairs_file" "$_download_file" "$_counts_file"
 
   if [ "$_download_failed" -ne 0 ]; then
     rm -f "$_subs_backup"
     rm -f "$_generated_file" "$_user_file" "$_final_file"
-    echo "Failed to apply subscriptions; the previous blocklist was kept."
+    log_msg "$CONTROL_LOG" "Subscriptions not applied: $_download_reason."
+    echo "Failed to apply subscriptions; the previous blocklist was kept. Reason: $_download_reason."
     return 1
   fi
   if ! printf '%s\n' "$_end_marker" >> "$_generated_file" \
@@ -3929,6 +4045,7 @@ apply_subscriptions() {
   fi
   rm -f "$_subs_backup"
   log_msg "$CONTROL_LOG" "Subscriptions applied: $_count active entries in blocked-names.txt"
+  printf '%s' "$_subs_summary"
   echo "Subscriptions applied. Total entries: $_count"
 }
 

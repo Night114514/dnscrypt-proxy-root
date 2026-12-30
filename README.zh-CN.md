@@ -141,6 +141,10 @@ generation 与 recovery marker 会保留；任何 commit 失败或中断都会�
 （两个字段顺序不限）；未知／重复字段、转义或不安全的 URL，以及类型错误的布尔值都会被拒绝。
 普通多行 JSON 空白可以使用。
 
+支持的列表格式：hosts 文件、Adblock／AdGuard 域名规则（`||example.com^`）、纯域名列表，以及 dnscrypt-proxy
+本身的精确与通配符规则。其他语法会略过，并在结果中计数；完全没有可用规则的列表会被拒绝，并保留原有屏蔽列表。
+如果同一列表已屏蔽上级域名，Adblock 例外规则无法单独放行其子域名，请改为把该名称加入 allowed-names 列表。
+
 升级或大幅修改前请先备份；不要把 PID、锁、active snapshot 或日志等 transient 文件放入配置备份。
 
 ## 更新 dnscrypt-proxy

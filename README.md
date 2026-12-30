@@ -194,6 +194,12 @@ Subscriptions use a strict JSON array. Every entry must contain exactly an HTTPS
 `enabled` boolean (either field order is accepted); unknown fields, duplicate fields, escaped or
 unsafe URLs, and mistyped booleans are rejected. Ordinary multiline JSON whitespace is accepted.
 
+Supported list formats are hosts files, Adblock/AdGuard domain rules (`||example.com^`), plain domain
+lists, and dnscrypt-proxy's own exact and wildcard rules. Other syntax is skipped and counted in the
+result; a list without any usable rule is rejected and the previous blocklist is kept. An Adblock
+exception cannot release a subdomain while the same list blocks its parent domain. Add such a name to
+the allowed-names list instead.
+
 Back up before upgrades or major edits. Do not include transient PID, lock, active-snapshot, or log
 files in a configuration backup.
 

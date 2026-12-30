@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixes
+
+- Convert subscriptions to rules dnscrypt-proxy understands. Hosts files and Adblock lists used to be
+  copied unchanged, so they were reported as applied but blocked nothing. Hosts files, Adblock domain
+  rules, plain domains, and native exact/wildcard rules now work; other lines are skipped and counted,
+  and a list without usable rules is rejected with a reason. **Apply existing subscriptions once more
+  after upgrading.**
+- Raise the size limit of a single subscription from 10 MiB to 32 MiB, the unchanged combined limit.
+  Large public lists such as HaGeZi's full Threat Intelligence Feeds (15 to 18 MB) were rejected.
+
 ## v1.0.0 (2026-10-01)
 
 > **Device-evidence boundary:** v1.0.0 is the first stable line with published physical-device

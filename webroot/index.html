@@ -120,7 +120,7 @@
             <p class="fine-print" data-i18n="lists.applyHelp">Save + apply requires no existing pending generation. It restarts a running daemon and restores the previous working list if the new generation fails.</p>
           </article>
           <article class="panel">
-            <div class="panel-heading"><div><h2 data-i18n="lists.subscriptions">Blocklist subscriptions</h2><p data-i18n="lists.subscriptionsHelp">Strict JSON array of objects containing exactly an HTTPS url and boolean enabled field. Downloads are merged into the marked managed section.</p></div></div>
+            <div class="panel-heading"><div><h2 data-i18n="lists.subscriptions">Blocklist subscriptions</h2><p data-i18n="lists.subscriptionsHelp">Strict JSON array of objects containing exactly an HTTPS url and boolean enabled field. Downloads are merged into the marked managed section. Hosts files, Adblock domain rules (||example.com^) and plain domain lists are supported; other syntax is skipped and counted.</p></div></div>
             <textarea id="subscriptionsEditor" class="code-editor medium" spellcheck="false" aria-label="Subscriptions JSON"></textarea>
             <div class="button-row end"><button class="button secondary" id="loadSubscriptionsButton" type="button" data-i18n="common.load">Load</button><button class="button secondary" id="saveSubscriptionsButton" type="button" data-i18n="common.save">Save</button><button class="button primary" id="applySubscriptionsButton" type="button" data-i18n="action.downloadMerge">Download & merge</button></div>
           </article>
