@@ -124,6 +124,55 @@ async function testSpawn() {
   assert.deepEqual(spawnCallbacks(denied.host), [], 'a refused spawn leaked its callback');
 }
 
+// Runs the real page script on a stand-in document in which every element exists.
+// Reports the files the page offers for download and the messages it shows.
+async function loadPage(bridge) {
+  const elements = new Map();
+  const blobs = new Map();
+  const downloads = [];
+  const messages = [];
+  const element = () => ({
+    value: '', textContent: '', dataset: {}, listeners: {}, lastElementChild: {},
+    classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+    setAttribute() {}, removeAttribute() {}, remove() {},
+    appendChild(child) { messages.push(child.textContent); },
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+    click() { downloads.push({name: this.download, blob: blobs.get(this.href)}); },
+  });
+  const byId = (id) => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const window = {
+    DnscryptBridge: {available: () => true, ...bridge},
+    document: {getElementById: byId, createElement: element, querySelectorAll: () => [], documentElement: {dataset: {}}},
+    location: {hash: ''}, history: {replaceState() {}}, navigator: {language: 'en'},
+    addEventListener() {}, setTimeout() {}, Blob,
+    URL: {createObjectURL: (blob) => { blobs.set(`blob:${blobs.size}`, blob); return `blob:${blobs.size - 1}`; }, revokeObjectURL() {}},
+  };
+  vm.runInNewContext(appSource, {window}, {filename: appPath});
+  await new Promise(setImmediate);
+  return {
+    downloads, messages,
+    async click(id) { await byId(id).listeners.click({currentTarget: byId(id)}); },
+  };
+}
+
+async function testLogExport() {
+  const logs = '===== service.log =====\n伺服器 100% ready\n===== control.log =====\nSubscriptions not applied\n';
+  const page = await loadPage({
+    status: async () => ({module_version: 'v9.9.9', service_state: 'degraded'}),
+    control: async (action, args) => (action === 'logs' && args[0] === '2000' ? logs : ''),
+  });
+  await page.click('logsExportButton');
+  assert.equal(page.downloads.length, 1, 'exporting the logs did not offer one file');
+  const text = await page.downloads[0].blob.text();
+  assert.match(page.downloads[0].name, /^dnscrypt-proxy-root-logs-\d{8}-\d{6}\.txt$/, 'unexpected log file name');
+  assert.ok(text.endsWith(logs), 'the exported file does not contain the unchanged logs');
+  assert.match(text, /"module_version": "v9\.9\.9"[^]*"service_state": "degraded"/, 'the exported file does not show the current status');
+  assert.ok(page.messages.some((message) => message.includes(page.downloads[0].name)), 'the page does not name the exported file');
+}
+
 async function main() {
   const unavailable = loadBridge(undefined).bridge;
   assert.equal(unavailable.available(), false, 'missing native bridge was reported as available');
@@ -239,6 +288,7 @@ async function main() {
     'strict-mode destination comparison is presented as a policy bypass');
 
   await testSpawn();
+  await testLogExport();
 
   console.log('WebUI bridge tests passed (18 runtime cases plus canonical-state, policy-scope, and UI invariants).');
 }

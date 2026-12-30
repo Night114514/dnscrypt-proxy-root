@@ -16,6 +16,7 @@
       'dynamic.upstream_only': 'Upstream only', 'dynamic.present': 'Present', 'dynamic.absent': 'Absent',
       'dynamic.policyAffected': 'Strict mode redirected this destination query. This is not a “direct DNS” policy-bypass test.',
       'dynamic.directDestination': 'The module did not globally redirect this destination query; the result still represents only this sample.',
+      'dynamic.logsExported': 'Logs exported to Download:',
     },
     'zh-Hant': {
       'bridge.checking': '正在檢查橋接', 'bridge.ready': 'Root 橋接已連線', 'bridge.missing': 'Root 橋接不可用',
@@ -39,7 +40,7 @@
       'action.saveApply': '儲存並套用', 'action.downloadMerge': '下載並合併', 'action.applyPreset': '套用預設',
       'action.measure': '量測', 'action.applyRestart': '套用並重啟', 'action.runTest': '執行測試',
       'action.runSample': '執行抽樣檢查', 'action.checkUpdate': '檢查', 'action.installUpdate': '檢查並安裝',
-      'action.downloadBackup': '下載備份', 'action.validateImport': '驗證並匯入',
+      'action.downloadBackup': '下載備份', 'action.exportLogs': '匯出日誌', 'action.validateImport': '驗證並匯入',
       'configuration.eyebrow': 'Canonical TOML', 'configuration.title': '設定檔編輯器',
       'configuration.subtitle': '後端會強制 UID 3003，並在取代 canonical 檔案前驗證 staged 檔。',
       'configuration.pendingTitle': '儲存不等於套用。', 'configuration.pendingBody': '成功儲存後，仍要等下次成功重新啟動才會套用。',
@@ -74,6 +75,7 @@
       'dynamic.ipv6_dns_blocked': 'IPv6 DNS 被封鎖',
       'dynamic.policyAffected': '嚴格模式已重新導向這個目的地查詢；這不是繞過策略的「直接 DNS」測試。',
       'dynamic.directDestination': '此目的地查詢未受模組全域重新導向；結果仍只代表本次樣本。',
+      'dynamic.logsExported': '日誌已匯出到「下載」：',
     },
     'zh-Hans': {
       'bridge.checking': '正在检查桥接', 'bridge.ready': 'Root 桥接已连接', 'bridge.missing': 'Root 桥接不可用',
@@ -94,7 +96,7 @@
       'action.savePending': '保存（待应用）', 'action.saveRestart': '保存并重启', 'action.saveApply': '保存并应用',
       'action.downloadMerge': '下载并合并', 'action.applyPreset': '应用预设', 'action.measure': '测量', 'action.applyRestart': '应用并重启',
       'action.runTest': '运行测试', 'action.runSample': '运行抽样检查', 'action.checkUpdate': '检查', 'action.installUpdate': '检查并安装',
-      'action.downloadBackup': '下载备份', 'action.validateImport': '验证并导入',
+      'action.downloadBackup': '下载备份', 'action.exportLogs': '导出日志', 'action.validateImport': '验证并导入',
       'configuration.eyebrow': 'Canonical TOML', 'configuration.title': '配置编辑器',
       'configuration.subtitle': '后端强制 UID 3003，并在替换 canonical 文件前验证 staged 文件。',
       'configuration.pendingTitle': '保存不等于应用。', 'configuration.pendingBody': '成功保存后，仍要等下次成功重启才会应用。',
@@ -128,6 +130,7 @@
       'dynamic.ipv6_dns_blocked': 'IPv6 DNS 被阻止',
       'dynamic.policyAffected': '严格模式已重定向这个目的地查询；这不是绕过策略的“直接 DNS”测试。',
       'dynamic.directDestination': '此目的地查询未受模块全局重定向；结果仍只代表本次样本。',
+      'dynamic.logsExported': '日志已导出到“下载”：',
     },
   };
 
@@ -365,6 +368,15 @@
     documentObject.documentElement.dataset.theme = theme;
   }
 
+  // The manager saves the file in the device's Download folder.
+  function downloadText(name, content, type) {
+    const link = documentObject.createElement('a');
+    link.href = windowObject.URL.createObjectURL(new windowObject.Blob([content], {type}));
+    link.download = name;
+    link.click();
+    windowObject.setTimeout(() => windowObject.URL.revokeObjectURL(link.href), 1000);
+  }
+
   function readFileText(file) {
     if (file && typeof file.text === 'function') return file.text();
     return new Promise((resolve, reject) => {
@@ -465,6 +477,15 @@
       byId('logsResult').textContent = await bridge.control('logs', [byId('logLines').value]);
       return '';
     }, {toast: false, refreshStatus: false}).catch(() => {}));
+    byId('logsExportButton').addEventListener('click', (event) => runBusy(event.currentTarget, async () => {
+      const status = await refreshStatus({quiet: true});
+      const logs = await bridge.control('logs', ['2000']);
+      const now = new Date();
+      const localTime = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+      const name = `dnscrypt-proxy-root-logs-${localTime.replace(/[-:]/g, '').replace('T', '-')}.txt`;
+      downloadText(name, `===== status =====\n${JSON.stringify(status, null, 2)}\n${logs}`, 'text/plain');
+      return `${t('dynamic.logsExported')} ${name}`;
+    }, {refreshStatus: false}).catch(() => {}));
 
     byId('checkUpdateButton').addEventListener('click', (event) => runBusy(event.currentTarget, async () => {
       const output = await bridge.control('check-update');
@@ -481,13 +502,8 @@
       const manifest = await bridge.control('export-config');
       const parsed = JSON.parse(manifest);
       if (![1, 2].includes(parsed.version)) throw new Error('Backend returned an unsupported backup schema');
-      const blob = new windowObject.Blob([manifest], {type: 'application/json'});
-      const link = documentObject.createElement('a');
-      link.href = windowObject.URL.createObjectURL(blob);
       const moduleVersion = (latestStatus && latestStatus.module_version) || 'backup';
-      link.download = `dnscrypt-proxy-root-${moduleVersion}-${new Date().toISOString().slice(0, 10)}.json`;
-      link.click();
-      windowObject.setTimeout(() => windowObject.URL.revokeObjectURL(link.href), 1000);
+      downloadText(`dnscrypt-proxy-root-${moduleVersion}-${new Date().toISOString().slice(0, 10)}.json`, manifest, 'application/json');
       byId('backupResult').textContent = `Exported generation schema v${parsed.version}.`;
       return 'Backup downloaded.';
     }).catch(() => {}));

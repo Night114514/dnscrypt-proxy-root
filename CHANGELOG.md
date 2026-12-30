@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Additions
+
+- Export the logs from the WebUI. The new button on the Logs page saves the current status and up to
+  2,000 lines of each log as one text file in the Download folder.
+
 ### Fixes
 
 - Convert subscriptions to rules dnscrypt-proxy understands. Hosts files and Adblock lists used to be
