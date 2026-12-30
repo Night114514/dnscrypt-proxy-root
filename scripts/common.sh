@@ -106,6 +106,7 @@ WATCHDOG_PID_FILE="$RUN_DIR/watchdog.pid"
 WATCHDOG_SCRIPT="$MODDIR/scripts/watchdog.sh"
 SERVICE_LOCK_FILE="$RUN_DIR/control.lock"
 PRIVATE_DNS_STATE_FILE="$STATE_DIR/private-dns.state"
+PRIVATE_DNS_GUARD_FILE="${DNSCRYPT_SERVICE_D_DIR:-/data/adb/service.d}/$MODID-private-dns.sh"
 DNS_MODE_STATE_FILE="$STATE_DIR/dns-mode.state"
 FIREWALL_OWNERSHIP_FILE="$STATE_DIR/firewall-owned.state"
 LEGACY_FIREWALL_ADOPTION_FILE="$STATE_DIR/legacy-firewall-adopt.state"
@@ -1725,6 +1726,24 @@ private_dns_state_valid() {
   return 0
 }
 
+# Installs the boot guard for the saved setting. See scripts/private-dns-guard.sh.
+install_private_dns_guard() {
+  private_dns_state_valid "$PRIVATE_DNS_STATE_FILE" || return 1
+  _guard_tmp="$STATE_DIR/private-dns-guard.$$.tmp"
+  if {
+    printf '#!/system/bin/sh\n'
+    printf "MODDIR='%s'\nMODE='%s'\nSPECIFIER='%s'\n" "$MODDIR" "$_state_mode" "$_state_specifier"
+    cat "$MODDIR/scripts/private-dns-guard.sh"
+  } > "$_guard_tmp" \
+    && chmod 0755 "$_guard_tmp" \
+    && { [ -d "${PRIVATE_DNS_GUARD_FILE%/*}" ] || mkdir -p "${PRIVATE_DNS_GUARD_FILE%/*}"; } \
+    && mv -f "$_guard_tmp" "$PRIVATE_DNS_GUARD_FILE"; then
+    return 0
+  fi
+  rm -f "$_guard_tmp"
+  return 1
+}
+
 # Android's settings command prints the literal string "null" for an unset
 # key. Store that value verbatim so uninstall/stop can restore deletion rather
 # than accidentally writing the word "null" as a real setting.
@@ -1761,6 +1780,8 @@ save_and_disable_private_dns() {
       return 1
     }
   fi
+  install_private_dns_guard || log_msg "$SERVICE_LOG" \
+    "The Private DNS boot guard could not be installed; do not reboot right after disabling or removing the module."
   settings put global private_dns_mode off >/dev/null 2>&1
 }
 
@@ -1782,7 +1803,7 @@ restore_private_dns() {
     null) settings delete global private_dns_mode >/dev/null 2>&1 || return 1 ;;
     *) settings put global private_dns_mode "$_private_mode" >/dev/null 2>&1 || return 1 ;;
   esac
-  rm -f "$PRIVATE_DNS_STATE_FILE"
+  rm -f "$PRIVATE_DNS_GUARD_FILE" "$PRIVATE_DNS_STATE_FILE"
 }
 
 # Use the platform base64 implementation when it is exposed as a standalone

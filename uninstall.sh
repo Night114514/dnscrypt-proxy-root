@@ -28,6 +28,12 @@ DNSCRYPT_CONTROL_LOCK_WAIT_SECONDS=30 \
   sh "$MODDIR/scripts/dnscrypt-control.sh" stop >/dev/null 2>&1
 STOP_STATUS=$?
 if [ "$STOP_STATUS" -ne 0 ]; then
+  # Root managers run this script before Android's settings service is up. The
+  # boot guard outside the module carries the saved values and restores them
+  # later, so Private DNS must not make the rest of the cleanup incomplete.
+  if ! restore_private_dns && [ -x "$PRIVATE_DNS_GUARD_FILE" ]; then
+    rm -f "$PRIVATE_DNS_STATE_FILE"
+  fi
   sh "$MODDIR/scripts/dnscrypt-control.sh" shutdown-stop >/dev/null 2>&1
   STOP_STATUS=$?
 fi

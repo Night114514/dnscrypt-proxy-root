@@ -155,6 +155,7 @@ enforcement to the root backend.
 | `/data/local/dnscrypt-proxy-root-runtime/config/` | Canonical TOML, four managed lists, and subscriptions |
 | `/data/local/dnscrypt-proxy-root-runtime/active/` | Read-only snapshot used by the current daemon generation |
 | `/data/local/dnscrypt-proxy-root-runtime/data/` | Resolver cache and configured query/NX logs |
+| `/data/adb/service.d/dnscrypt-proxy-root-private-dns.sh` | Present only while `strict` keeps Private DNS off; restores it after a reboot if the module was disabled or removed, then deletes itself |
 
 Do not edit `active/`. Use the WebUI/backend or carefully edit the canonical location as root.
 

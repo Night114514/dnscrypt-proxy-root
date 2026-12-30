@@ -209,6 +209,7 @@ setup_fixture() {
   DNSCRYPT_RUNTIME_TEST_MODE=1
   DNSCRYPT_PROC_ROOT="$CURRENT_CASE_DIR/proc"
   DNSCRYPT_PROC_SYS_ROOT="$CURRENT_CASE_DIR/proc-sys"
+  DNSCRYPT_SERVICE_D_DIR="$CURRENT_CASE_DIR/service.d"
   BUSYBOX_PRELUDE="$MODULE_DIR/scripts/busybox-prelude.sh"
   BUSYBOX_CONTROL_SCRIPT="$MODULE_DIR/scripts/dnscrypt-control-busybox.sh"
 
@@ -224,6 +225,7 @@ setup_fixture() {
   sed 's/\r$//' "$ROOT_DIR/scripts/common.sh" > "$MODULE_DIR/scripts/common.sh"
   sed 's/\r$//' "$ROOT_DIR/scripts/dnscrypt-control.sh" > "$MODULE_DIR/scripts/dnscrypt-control.sh"
   sed 's/\r$//' "$ROOT_DIR/scripts/watchdog.sh" > "$MODULE_DIR/scripts/watchdog.sh"
+  sed 's/\r$//' "$ROOT_DIR/scripts/private-dns-guard.sh" > "$MODULE_DIR/scripts/private-dns-guard.sh"
   sed 's/\r$//' "$ROOT_DIR/config/dnscrypt-proxy.toml" > "$MODULE_DIR/config/dnscrypt-proxy.toml"
   chmod 0700 "$MODULE_DIR/config"
   chmod 0700 "$MODULE_DIR/data"
@@ -301,7 +303,7 @@ setup_fixture() {
   export MOCK_RUNTIME_PARENT_UID MOCK_RUNTIME_PARENT_GID MOCK_RUNTIME_PARENT_MODE
   export MOCK_CHMOD_STATE MOCK_CHOWN_STATE MOCK_CHMOD_SHUTDOWN_PATH
   export DNSCRYPT_RUNTIME_ROOT DNSCRYPT_RUNTIME_TEST_MODE
-  export DNSCRYPT_PROC_ROOT DNSCRYPT_PROC_SYS_ROOT
+  export DNSCRYPT_PROC_ROOT DNSCRYPT_PROC_SYS_ROOT DNSCRYPT_SERVICE_D_DIR
 }
 
 cleanup_fixture() {
@@ -2145,6 +2147,16 @@ run_private_dns_state_validation() {
   esac
 }
 
+# Runs a script of the fixture module, or a script it left in service.d.
+run_module_script() {
+  case "$TEST_SHELL_KIND" in
+    sh) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_SH" "$@" ;;
+    dash) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_DASH" "$@" ;;
+    mksh) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_MKSH" "$@" ;;
+    busybox-ash) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_BUSYBOX" ash "$@" ;;
+  esac
+}
+
 run_dnscrypt_pid_probe() {
   case "$TEST_SHELL_KIND" in
     sh)
@@ -3548,6 +3560,92 @@ test_private_dns_state_validation_is_fail_closed() {
   fi
 }
 
+# Prints "<mode> <specifier>" as Android currently has them.
+private_dns_setting() {
+  printf '%s %s\n' "$(cat "$MOCK_PRIVATE_DNS_MODE_FILE")" "$(cat "$MOCK_PRIVATE_DNS_SPECIFIER_FILE")"
+}
+
+setup_strict_private_dns_fixture() {
+  private_dns_guard="$DNSCRYPT_SERVICE_D_DIR/dnscrypt-proxy-root-private-dns.sh"
+  printf '#!/bin/sh\n[ "${1:-}" != sys.boot_completed ] || echo 1\n' > "$TOOL_BIN/getprop"
+  chmod 0755 "$TOOL_BIN/getprop"
+  printf '%s\n' hostname > "$MOCK_PRIVATE_DNS_MODE_FILE"
+  printf '%s\n' dns.example > "$MOCK_PRIVATE_DNS_SPECIFIER_FILE"
+  MOCK_FIREWALL_STATEFUL=1
+  export MOCK_FIREWALL_STATEFUL
+  setup_ready_daemon_fixture
+  output=$(run_control set-dns-mode strict 2>&1)
+  status=$?
+  assert_eq 0 "$status" "strict could not be enabled: $output" || return 1
+  assert_eq 'off dns.example' "$(private_dns_setting)" "strict did not turn Private DNS off" || return 1
+  [ -x "$private_dns_guard" ] || fail "strict did not install the Private DNS boot guard"
+}
+
+# Drops what a reboot does not keep: processes, firewall rules and the boot ID.
+simulate_reboot() {
+  rm -rf "${DNSCRYPT_PROC_ROOT:?}/$$" "$MODULE_DIR/run/dnscrypt-proxy.pid"
+  printf '%s\n' absent > "$MOCK_MANAGED_FIREWALL_POLICY_FILE"
+  printf '%s\n' next-boot-id > "$DNSCRYPT_PROC_SYS_ROOT/kernel/random/boot_id"
+}
+
+test_private_dns_guard_covers_a_quick_reboot_after_disable() {
+  setup_strict_private_dns_fixture || return 1
+
+  run_module_script "$private_dns_guard" || fail "the guard failed while the module is enabled" || return 1
+  assert_eq 'off dns.example' "$(private_dns_setting)" "the guard interfered with an enabled module" || return 1
+  [ -x "$private_dns_guard" ] || fail "the guard removed itself while strict still needs it" || return 1
+
+  : > "$MODULE_DIR/disable"
+  run_module_script "$private_dns_guard" || fail "the guard failed for a disabled module" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" \
+    "Private DNS stayed off after disabling the module and rebooting" || return 1
+  assert_not_exists "$MODULE_DIR/state/private-dns.state" "the guard kept a stale rollback state" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself" || return 1
+
+  # A setting the user has changed in the meantime wins.
+  rm -f "$MODULE_DIR/disable"
+  run_control set-dns-mode upstream_only >/dev/null 2>&1 \
+    && run_control set-dns-mode strict >/dev/null 2>&1 \
+    && [ -x "$private_dns_guard" ] || fail "strict could not be enabled again" || return 1
+  : > "$MODULE_DIR/disable"
+  printf '%s\n' opportunistic > "$MOCK_PRIVATE_DNS_MODE_FILE"
+  run_module_script "$private_dns_guard" || return 1
+  assert_eq 'opportunistic dns.example' "$(private_dns_setting)" \
+    "the guard overwrote a newer Private DNS choice" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself"
+}
+
+test_private_dns_guard_is_removed_after_ordinary_restore() {
+  setup_strict_private_dns_fixture || return 1
+  output=$(run_control set-dns-mode upstream_only 2>&1)
+  status=$?
+  assert_eq 0 "$status" "leaving strict failed: $output" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" "leaving strict did not restore Private DNS" || return 1
+  assert_not_exists "$private_dns_guard" "the boot guard outlived the restored setting"
+}
+
+test_uninstall_at_early_boot_leaves_private_dns_to_the_guard() {
+  setup_strict_private_dns_fixture || return 1
+  sed 's/\r$//' "$ROOT_DIR/uninstall.sh" > "$MODULE_DIR/uninstall.sh"
+  : > "$MODULE_DIR/remove"
+  simulate_reboot
+  # Root managers run uninstall.sh before Android's settings service is up.
+  cp "$TOOL_BIN/settings" "$CURRENT_CASE_DIR/settings"
+  printf '#!/bin/sh\necho "cmd: Can'"'"'t find service: settings" >&2\nexit 20\n' > "$TOOL_BIN/settings"
+
+  run_module_script "$MODULE_DIR/uninstall.sh" >/dev/null 2>&1
+  assert_not_exists "$MODULE_DIR/run" \
+    "uninstall reported incomplete cleanup only because Private DNS could not be restored yet" || return 1
+  [ -x "$private_dns_guard" ] || fail "uninstall removed the guard before Private DNS was restored" || return 1
+
+  rm -rf "$MODULE_DIR"
+  cp "$CURRENT_CASE_DIR/settings" "$TOOL_BIN/settings"
+  run_module_script "$private_dns_guard" || fail "the guard failed without the module" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" \
+    "Private DNS stayed off after uninstalling the module and rebooting" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself"
+}
+
 test_watchdog_uses_capped_backoff_and_resets() {
   watchdog_sleep_log="$CURRENT_CASE_DIR/watchdog-sleeps"
   watchdog_sleep_count="$CURRENT_CASE_DIR/watchdog-sleep-count"
@@ -4043,6 +4141,9 @@ run_case 'config-check PID reuse is revalidated before SIGKILL' test_config_chec
 run_case 'startup grace matches upstream NetProbe timeout semantics' test_startup_grace_matches_upstream_netprobe_semantics
 run_case 'quick-mode TOML rewrite is scoped, atomic, and fail-closed' test_quick_mode_rewrite_is_scoped_atomic_and_fail_closed
 run_case 'Private DNS rollback state validation is fail-closed' test_private_dns_state_validation_is_fail_closed
+run_case 'Private DNS guard covers a quick reboot after disable' test_private_dns_guard_covers_a_quick_reboot_after_disable
+run_case 'Private DNS guard is removed after an ordinary restore' test_private_dns_guard_is_removed_after_ordinary_restore
+run_case 'uninstall at early boot leaves Private DNS to the guard' test_uninstall_at_early_boot_leaves_private_dns_to_the_guard
 run_case 'watchdog retry backoff is capped and reset by recovery or control' test_watchdog_uses_capped_backoff_and_resets
 run_case 'WebUI assets and Android portability source invariants' test_webui_relative_assets_and_android_source_invariants
 

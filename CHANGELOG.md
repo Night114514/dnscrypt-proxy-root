@@ -11,6 +11,10 @@
   after upgrading.**
 - Raise the size limit of a single subscription from 10 MiB to 32 MiB, the unchanged combined limit.
   Large public lists such as HaGeZi's full Threat Intelligence Feeds (15 to 18 MB) were rejected.
+- Restore Android Private DNS when the device reboots right after the module is disabled or
+  uninstalled. A script in `/data/adb/service.d`, present only while `strict` keeps Private DNS off,
+  now does this after boot. Such an uninstall no longer leaves the runtime directory and its query
+  logs behind either.
 
 ## v1.0.0 (2026-10-01)
 

@@ -111,6 +111,7 @@ v1.0.0 WebUI 由无依赖的 `webui/src/` 源码构建；提交到 `webroot/` �
 | `/data/local/dnscrypt-proxy-root-runtime/config/` | Canonical TOML、四份列表及订阅 |
 | `/data/local/dnscrypt-proxy-root-runtime/active/` | 当前 daemon generation 使用的只读 snapshot |
 | `/data/local/dnscrypt-proxy-root-runtime/data/` | 解析器 cache 与已配置的 query／NX logs |
+| `/data/adb/service.d/dnscrypt-proxy-root-private-dns.sh` | 只在 `strict` 关闭私人 DNS 期间存在；如果模块已停用或卸载，会在重启后恢复私人 DNS，然后自行删除 |
 
 不要直接编辑 `active/`；请使用 WebUI／后端，或以 root 谨慎编辑 canonical 路径。
 
