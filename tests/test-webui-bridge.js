@@ -118,6 +118,12 @@ async function testSpawn() {
   assert.equal(slow.mostRunning, 1, 'commands ran at the same time, so the backend lock would refuse one of them');
   slow.close();
 
+  const starting = loadSpawnBridge('sleep 6 > /dev/null 2>&1 &\necho started\n');
+  const startedAt = Date.now();
+  assert.equal(await starting.bridge.control('start'), 'started\n', 'starting the daemon lost the output');
+  assert.ok(Date.now() - startedAt < 5000, 'a command that starts the daemon does not end before the daemon does');
+  starting.close();
+
   const denied = loadBridge(() => { throw new Error('unused'); });
   denied.host.ksu.spawn = () => { throw new Error('root access denied'); };
   await assert.rejects(denied.bridge.control('status'), /root access denied/, 'a refused spawn was not reported');

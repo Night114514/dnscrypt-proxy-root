@@ -54,8 +54,10 @@
     return `'${text.replace(/'/g, `'"'"'`)}'`;
   }
 
+  // Descriptor 3 is closed for the command itself: a daemon it starts would keep it,
+  // and the output would never end.
   function wrapCommand(command) {
-    return `{ __dpr_err=$( ( ${command} ) 2>&1 1>&3); __dpr_rc=$?; `
+    return `{ __dpr_err=$( ( ${command} ) 2>&1 1>&3 3>&-); __dpr_rc=$?; `
       + `if [ "$__dpr_rc" -ne 0 ] && [ -n "$__dpr_err" ]; then printf '\\n%s' "$__dpr_err"; fi; `
       + `printf '${exitMarker}%s' "$__dpr_rc"; } 3>&1`;
   }
