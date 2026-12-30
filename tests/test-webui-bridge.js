@@ -108,10 +108,12 @@ async function testSpawn() {
     'a list of more than 2 MiB did not reach the page');
   large.close();
 
-  const saving = loadSpawnBridge('[ "$1 $2 $4" = "save-list-b64 blocked-names apply" ] && base64 -d\n');
+  const saving = loadSpawnBridge('[ "$1 $2 $4" = "save-list-b64 blocked-names apply" ] || exit 1\n'
+    + 'case "$3" in -) base64 -d ;; "") echo "empty list" ;; esac\n');
   assert.ok(await saving.bridge.saveList('blocked-names', list, true) === list,
     'a list that is too large for one argument did not reach the backend unchanged');
-  assert.equal(await saving.bridge.saveList('blocked-names', '', true), '', 'an empty list did not reach the backend');
+  assert.equal(await saving.bridge.saveList('blocked-names', '', true), 'empty list\n',
+    'the backend cannot tell an empty list from a lost one');
   saving.close();
 
   const refusing = loadSpawnBridge('echo refused; exit 1\n');

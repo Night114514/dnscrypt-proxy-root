@@ -493,13 +493,16 @@ test_large_lists_can_be_saved_exported_and_imported() {
   cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
     || fail "the backup did not bring back the large list" || return 1
 
-  for payload_action in save-config-b64 import-config-b64 save-subscriptions-b64; do
-    output=$(run_control "$payload_action" - 2>&1 < /dev/null)
+  # Nothing on stdin means that the payload was lost, not that the list is empty.
+  for payload_action in save-list-b64 save-config-b64 import-config-b64 save-subscriptions-b64; do
+    set -- "$payload_action" -
+    [ "$payload_action" != save-list-b64 ] || set -- save-list-b64 blocked-names -
+    output=$(run_control "$@" 2>&1 < /dev/null)
     status=$?
-    [ "$status" -ne 0 ] || fail "$payload_action accepted an empty payload" || return 1
+    [ "$status" -ne 0 ] || fail "$payload_action accepted a lost payload" || return 1
   done
   cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
-    || fail "an empty payload changed the large list"
+    || fail "a lost payload changed the large list"
 }
 
 test_save_list_b64_is_exact_atomic_and_fail_closed() {

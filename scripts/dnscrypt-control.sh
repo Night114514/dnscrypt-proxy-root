@@ -1979,13 +1979,14 @@ print_status() {
     "$(shell_quote_json "$update_state")" "$(shell_quote_json "$update_msg")" "$(shell_quote_json "$update_time")"
 }
 
-# Decode the payload of a save or import action. "-" stands for stdin, because an
-# argument holds at most 128 KiB.
+# Decode the payload of a save or import action into a file. "-" stands for stdin,
+# because an argument holds at most 128 KiB. Nothing on stdin is an error, so that a
+# lost payload does not clear a list.
 decode_payload() {
   if [ "$1" = - ]; then
-    base64_decode
+    base64_decode > "$2" 2>/dev/null && [ -s "$2" ]
   else
-    printf '%s' "$1" | base64_decode
+    printf '%s' "$1" | base64_decode > "$2" 2>/dev/null
   fi
 }
 
@@ -2000,7 +2001,7 @@ save_config_b64() {
     return 1
   }
   tmp="$RUN_DIR/dnscrypt-proxy.toml.$$.new"
-  decode_payload "$payload" > "$tmp" 2>/dev/null || {
+  decode_payload "$payload" "$tmp" || {
     echo "Failed to decode base64 config."
     rm -f "$tmp"
     return 1
@@ -3285,7 +3286,7 @@ import_config_b64() {
       echo "Failed to create a private import workspace."
       return 1
     }
-  if ! decode_payload "$_data_b64" > "$_import_dir/import.json" 2>/dev/null \
+  if ! decode_payload "$_data_b64" "$_import_dir/import.json" \
     || [ ! -s "$_import_dir/import.json" ]; then
     rm -rf "$_import_dir"
     echo "Failed to decode import data."
@@ -3613,7 +3614,7 @@ save_subscriptions_b64() {
     return 1
   }
   _tmp_subscriptions="$RUN_DIR/subscriptions.$$.json"
-  if ! decode_payload "$_data_b64" > "$_tmp_subscriptions" 2>/dev/null; then
+  if ! decode_payload "$_data_b64" "$_tmp_subscriptions"; then
     rm -f "$_tmp_subscriptions"
     echo "Failed to decode subscriptions."
     return 1
@@ -3699,7 +3700,7 @@ save_list_b64() {
     fi
   fi
   _list_tmp="$RUN_DIR/list.$$.new"
-  if ! decode_payload "$_list_payload" > "$_list_tmp" 2>/dev/null; then
+  if ! decode_payload "$_list_payload" "$_list_tmp"; then
     rm -f "$_list_tmp"
     echo "Failed to decode list data."
     return 1

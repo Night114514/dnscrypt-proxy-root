@@ -205,10 +205,10 @@
     validateControlArguments(action, args);
     const words = [controlScript, action, ...args];
     let input = '';
-    if (action.endsWith('-b64')) {
+    const payload = action === 'save-list-b64' ? 3 : 2;
+    if (action.endsWith('-b64') && words[payload]) {
       // An argument holds at most 128 KiB, so the payload goes through stdin. If the
       // backend refuses before it reads that, only its own message matters.
-      const payload = action === 'save-list-b64' ? 3 : 2;
       input = `echo ${shellQuote(words[payload])} 2>/dev/null | `;
       words[payload] = '-';
     }
