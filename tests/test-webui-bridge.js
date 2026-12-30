@@ -2,7 +2,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const {TextDecoder, TextEncoder} = require('node:util');
@@ -51,6 +53,75 @@ function loadBridge(nativeExec, {textCodec = true} = {}) {
 
 function liveCallbacks(host) {
   return Object.keys(host).filter((name) => name.startsWith('dpr_exec_'));
+}
+
+// Runs the bridge's commands in a real shell, with stubSource as the control script,
+// and reports the output like BakaSU and APatch do: line by line, each line inside a
+// "javascript:" URL. Such a URL decodes %XX and is ignored above 2 MiB.
+function loadSpawnBridge(stubSource) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dpr-bridge-'));
+  const stub = path.join(directory, 'control.sh');
+  fs.writeFileSync(stub, stubSource);
+  const runtime = loadBridge(() => { throw new Error('exec blocks the page until the command ends'); });
+  runtime.running = 0;
+  runtime.mostRunning = 0;
+  runtime.close = () => fs.rmSync(directory, {recursive: true});
+  runtime.host.ksu.spawn = (command, args, options, callbackName) => {
+    runtime.running += 1;
+    runtime.mostRunning = Math.max(runtime.mostRunning, runtime.running);
+    const words = [command, ...JSON.parse(args)].join(' ');
+    JSON.parse(options);
+    const child = childProcess.spawn('sh', ['-c', words.replace(/\/data\/adb\/modules\/[^']+/, stub)],
+      {stdio: ['ignore', 'pipe', 'ignore']});
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    child.on('close', (code) => {
+      const lines = Buffer.concat(chunks).toString('utf8').split(/\r\n|\r|\n/);
+      if (lines[lines.length - 1] === '') lines.pop();
+      for (const line of lines) {
+        if (line.length > 2 * 1024 * 1024) continue;
+        runtime.host[callbackName].stdout.emit('data', line.replace(/%([0-9a-f]{2})/gi,
+          (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))));
+      }
+      runtime.running -= 1;
+      runtime.host[callbackName].emit('exit', code);
+    });
+  };
+  return runtime;
+}
+
+function spawnCallbacks(host) {
+  return Object.keys(host).filter((name) => name.startsWith('dpr_'));
+}
+
+async function testSpawn() {
+  const text = loadSpawnBridge("printf '# 100%% %%41 \\345\\273\\243\\345\\221\\212\\n\\nads.example\\r\\nlast\\n'\n");
+  assert.equal(await text.bridge.control('get-list', ['blocked-names']), '# 100% %41 廣告\n\nads.example\nlast\n',
+    'spawn output was changed on its way to the page');
+  assert.deepEqual(spawnCallbacks(text.host), [], 'spawn callback registration leaked after completion');
+  text.close();
+
+  const large = loadSpawnBridge("awk 'BEGIN { for (i = 0; i < 212000; i++) printf \"host%d.ads.example\\n\", i }'\n");
+  const list = await large.bridge.control('get-list', ['blocked-names']);
+  assert.ok(list.length > 3 * 1024 * 1024 && list.endsWith('host211999.ads.example\n'),
+    'a list of more than 2 MiB did not reach the page');
+  large.close();
+
+  const failing = loadSpawnBridge('echo "out: $1"; echo "err: $1" >&2; exit 3\n');
+  await assert.rejects(failing.bridge.control('start'), /err: start/, 'a failed spawn lost its diagnostics');
+  failing.close();
+
+  const slow = loadSpawnBridge('sleep 0.2; [ "$1" != stop ] || exit 1; echo "$1"\n');
+  const results = await Promise.allSettled(['start', 'stop', 'restart'].map((action) => slow.bridge.control(action)));
+  assert.deepEqual(results.map((result) => result.value || result.reason.message),
+    ['start\n', 'Command failed with exit status 1', 'restart\n'], 'queued commands returned wrong results');
+  assert.equal(slow.mostRunning, 1, 'commands ran at the same time, so the backend lock would refuse one of them');
+  slow.close();
+
+  const denied = loadBridge(() => { throw new Error('unused'); });
+  denied.host.ksu.spawn = () => { throw new Error('root access denied'); };
+  await assert.rejects(denied.bridge.control('status'), /root access denied/, 'a refused spawn was not reported');
+  assert.deepEqual(spawnCallbacks(denied.host), [], 'a refused spawn leaked its callback');
 }
 
 async function main() {
@@ -167,7 +238,9 @@ async function main() {
   assert.match(appSource, /not a .direct DNS. policy-bypass test|不是繞過策略|不是绕过策略/,
     'strict-mode destination comparison is presented as a policy bypass');
 
-  console.log('WebUI bridge tests passed (13 runtime cases plus canonical-state, policy-scope, and UI invariants).');
+  await testSpawn();
+
+  console.log('WebUI bridge tests passed (18 runtime cases plus canonical-state, policy-scope, and UI invariants).');
 }
 
 main().catch((error) => {

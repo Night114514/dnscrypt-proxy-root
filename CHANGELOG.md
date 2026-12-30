@@ -28,6 +28,9 @@
   running yet, each check for it started several tools for every process on the device. On a phone
   with 1,200 processes the service was still starting 98 seconds after a reboot, and the WebUI stayed
   black until its first check was done. Such a check now takes a fraction of a second.
+- Keep the WebUI responsive while a command runs; every tap used to freeze the page until the command
+  finished. Command output also reaches the page unchanged now in managers that pass it through a
+  `javascript:` URL, which decodes text such as `%41` and has a size limit.
 - Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
 
 ### Releases
