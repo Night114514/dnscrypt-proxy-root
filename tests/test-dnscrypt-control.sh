@@ -4156,6 +4156,8 @@ test_subscription_restart_transaction() {
     "$HOST_CMP" -s "$blocklist" "$DNSCRYPT_RUNTIME_ROOT/active/blocked-names.txt" \
       || fail "rollback did not activate old generation" || return 1
   fi
+  assert_file_contains "$MODULE_DIR/logs/control.log" '(process_exit)' "the log does not say why the service did not restart" || return 1
+  assert_file_contains "$MODULE_DIR/logs/control.log" 'Subscriptions not applied' "the log does not say that the subscriptions were not applied" || return 1
   run_control stop >/dev/null 2>&1
 }
 

@@ -155,6 +155,8 @@ async function loadPage(bridge) {
   return {
     downloads, messages,
     async click(id) { await byId(id).listeners.click({currentTarget: byId(id)}); },
+    text: (id) => byId(id).textContent,
+    type(id, value) { byId(id).value = value; },
   };
 }
 
@@ -171,6 +173,36 @@ async function testLogExport() {
   assert.ok(text.endsWith(logs), 'the exported file does not contain the unchanged logs');
   assert.match(text, /"module_version": "v9\.9\.9"[^]*"service_state": "degraded"/, 'the exported file does not show the current status');
   assert.ok(page.messages.some((message) => message.includes(page.downloads[0].name)), 'the page does not name the exported file');
+}
+
+async function testApplySubscriptions() {
+  const calls = [];
+  const answers = {'apply-subscriptions': async () => 'Subscription 1: 2 rules.\nSubscriptions applied. Total entries: 2\n'};
+  const page = await loadPage({
+    encodeText: (text) => `encoded:${text}`,
+    status: async () => ({}),
+    control: async (action, args = []) => {
+      calls.push([action, ...args].join(' '));
+      return answers[action] ? answers[action]() : '';
+    },
+  });
+  page.type('subscriptionsEditor', '[typed but not saved]');
+  calls.length = 0;
+  await page.click('applySubscriptionsButton');
+  assert.deepEqual(calls, ['save-subscriptions-b64 encoded:[typed but not saved]', 'apply-subscriptions'],
+    'the subscriptions on the page were not saved before they were applied');
+  assert.match(page.text('subscriptionsResult'), /Subscriptions applied\. Total entries: 2/, 'the page does not keep the result of applying subscriptions');
+
+  answers['apply-subscriptions'] = async () => { throw new Error('Reason: subscription 1 could not be downloaded.'); };
+  await page.click('applySubscriptionsButton');
+  assert.match(page.text('subscriptionsResult'), /could not be downloaded/, 'the page does not keep the reason when subscriptions were not applied');
+  assert.doesNotMatch(page.text('subscriptionsResult'), /applied/, 'the page still shows the previous result');
+
+  answers['save-subscriptions-b64'] = async () => { throw new Error('Subscriptions must be a strict JSON array.'); };
+  calls.length = 0;
+  await page.click('applySubscriptionsButton');
+  assert.equal(calls.length, 1, 'subscriptions that could not be saved were still applied');
+  assert.match(page.text('subscriptionsResult'), /strict JSON array/, 'the page does not keep the reason when subscriptions were not saved');
 }
 
 async function main() {
@@ -289,6 +321,7 @@ async function main() {
 
   await testSpawn();
   await testLogExport();
+  await testApplySubscriptions();
 
   console.log('WebUI bridge tests passed (18 runtime cases plus canonical-state, policy-scope, and UI invariants).');
 }

@@ -16,6 +16,10 @@
   after upgrading.**
 - Raise the size limit of a single subscription from 10 MiB to 32 MiB, the unchanged combined limit.
   Large public lists such as HaGeZi's full Threat Intelligence Feeds (15 to 18 MB) were rejected.
+- Make **Download & merge** use the subscriptions shown on the page. It only read saved ones, so
+  without **Save** first it ignored what was typed and still reported success. It now saves them
+  itself, and the result stays below the button instead of disappearing after a few seconds. If the
+  service cannot restart with the new list, `control.log` says why.
 - Restore Android Private DNS when the device reboots right after the module is disabled or
   uninstalled. A script in `/data/adb/service.d`, present only while `strict` keeps Private DNS off,
   now does this after boot. Such an uninstall no longer leaves the runtime directory and its query

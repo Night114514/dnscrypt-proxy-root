@@ -17,6 +17,7 @@
       'dynamic.policyAffected': 'Strict mode redirected this destination query. This is not a “direct DNS” policy-bypass test.',
       'dynamic.directDestination': 'The module did not globally redirect this destination query; the result still represents only this sample.',
       'dynamic.logsExported': 'Logs exported to Download:',
+      'dynamic.applyingSubscriptions': 'Saving, downloading and applying. This can take a minute.',
     },
     'zh-Hant': {
       'bridge.checking': '正在檢查橋接', 'bridge.ready': 'Root 橋接已連線', 'bridge.missing': 'Root 橋接不可用',
@@ -76,6 +77,7 @@
       'dynamic.policyAffected': '嚴格模式已重新導向這個目的地查詢；這不是繞過策略的「直接 DNS」測試。',
       'dynamic.directDestination': '此目的地查詢未受模組全域重新導向；結果仍只代表本次樣本。',
       'dynamic.logsExported': '日誌已匯出到「下載」：',
+      'dynamic.applyingSubscriptions': '正在儲存、下載並套用，可能需要一分鐘。',
     },
     'zh-Hans': {
       'bridge.checking': '正在检查桥接', 'bridge.ready': 'Root 桥接已连接', 'bridge.missing': 'Root 桥接不可用',
@@ -131,6 +133,7 @@
       'dynamic.policyAffected': '严格模式已重定向这个目的地查询；这不是绕过策略的“直接 DNS”测试。',
       'dynamic.directDestination': '此目的地查询未受模块全局重定向；结果仍只代表本次样本。',
       'dynamic.logsExported': '日志已导出到“下载”：',
+      'dynamic.applyingSubscriptions': '正在保存、下载并应用，可能需要一分钟。',
     },
   };
 
@@ -298,6 +301,10 @@
     return '';
   }
 
+  function saveSubscriptions() {
+    return bridge.control('save-subscriptions-b64', [bridge.encodeText(byId('subscriptionsEditor').value)]);
+  }
+
   async function loadResolvers() {
     const [names, mode] = await Promise.all([bridge.control('list-resolvers'), bridge.control('get-mode')]);
     byId('resolverEditor').value = names.trim().split(/\s+/).filter(Boolean).join(', ');
@@ -427,8 +434,20 @@
     byId('saveListButton').addEventListener('click', (event) => runBusy(event.currentTarget, () => saveList(false)).catch(() => {}));
     byId('applyListButton').addEventListener('click', (event) => runBusy(event.currentTarget, () => saveList(true)).catch(() => {}));
     byId('loadSubscriptionsButton').addEventListener('click', (event) => runBusy(event.currentTarget, loadSubscriptions, {toast: false, refreshStatus: false}).catch(() => {}));
-    byId('saveSubscriptionsButton').addEventListener('click', (event) => runBusy(event.currentTarget, () => bridge.control('save-subscriptions-b64', [bridge.encodeText(byId('subscriptionsEditor').value)])).catch(() => {}));
-    byId('applySubscriptionsButton').addEventListener('click', (event) => runBusy(event.currentTarget, () => bridge.control('apply-subscriptions')).catch(() => {}));
+    byId('saveSubscriptionsButton').addEventListener('click', (event) => runBusy(event.currentTarget, saveSubscriptions).catch(() => {}));
+    byId('applySubscriptionsButton').addEventListener('click', (event) => runBusy(event.currentTarget, async () => {
+      const result = byId('subscriptionsResult');
+      result.textContent = t('dynamic.applyingSubscriptions');
+      try {
+        await saveSubscriptions();
+        const output = await bridge.control('apply-subscriptions');
+        result.textContent = output.trim();
+        return output;
+      } catch (error) {
+        result.textContent = errorMessage(error);
+        throw error;
+      }
+    }).catch(() => {}));
 
     documentObject.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => runBusy(button, async () => {
       const output = await bridge.control('quick-mode', [button.dataset.preset]);

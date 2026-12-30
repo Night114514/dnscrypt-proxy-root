@@ -4042,7 +4042,8 @@ apply_subscriptions() {
   _count=$(awk '$0 !~ /^[[:space:]]*($|#)/ { count++ } END { print count + 0 }' "$_merged" 2>/dev/null)
   _count=${_count:-0}
   if [ "$_subs_was_running" -eq 1 ]; then
-    if ! restart_service >/dev/null 2>&1; then
+    if ! restart_service >> "$CONTROL_LOG" 2>&1; then
+      log_msg "$CONTROL_LOG" "Subscriptions not applied: the service did not restart with the new blocklist."
       if secure_config_temp_valid "$_subs_backup" "$_subs_backup_identity" "$(managed_config_mode)" \
         && mv -f "$_subs_backup" "$_merged"; then
         if start_service >> "$CONTROL_LOG" 2>&1; then
