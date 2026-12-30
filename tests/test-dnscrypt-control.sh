@@ -41,7 +41,6 @@ HOST_MV=$(find_host_tool mv 2>/dev/null || true)
 HOST_NODE=$(find_host_tool node 2>/dev/null || true)
 HOST_TOUCH=$(find_host_tool touch 2>/dev/null || true)
 HOST_TR=$(find_host_tool tr 2>/dev/null || true)
-HOST_TRUE=$(find_host_tool true 2>/dev/null || true)
 HOST_READLINK=$(find_host_tool readlink 2>/dev/null || true)
 HOST_SLEEP=$(find_host_tool sleep 2>/dev/null || true)
 HOST_CMP=$(find_host_tool cmp 2>/dev/null || true)
@@ -52,7 +51,7 @@ HOST_CHMOD=$(find_host_tool chmod 2>/dev/null || true)
 HOST_FLOCK=$(find_host_tool flock 2>/dev/null || true)
 TEST_SHELL_KIND=${TEST_SHELL_KIND:-sh}
 
-for required_tool in "$HOST_ENV" "$HOST_BASE64" "$HOST_CP" "$HOST_MV" "$HOST_NODE" "$HOST_TOUCH" "$HOST_TR" "$HOST_TRUE" "$HOST_READLINK" "$HOST_SLEEP" "$HOST_CMP" "$HOST_MKTEMP" "$HOST_KILL" "$HOST_STAT" "$HOST_CHMOD" "$HOST_FLOCK"; do
+for required_tool in "$HOST_ENV" "$HOST_BASE64" "$HOST_CP" "$HOST_MV" "$HOST_NODE" "$HOST_TOUCH" "$HOST_TR" "$HOST_READLINK" "$HOST_SLEEP" "$HOST_CMP" "$HOST_MKTEMP" "$HOST_KILL" "$HOST_STAT" "$HOST_CHMOD" "$HOST_FLOCK"; do
   [ -n "$required_tool" ] || {
     echo "A required host test tool is missing." >&2
     exit 2
@@ -145,6 +144,14 @@ install_mock() {
   target_name=$2
   sed 's/\r$//' "$MOCK_SOURCE_DIR/$source_name" > "$TOOL_BIN/$target_name"
   chmod 0755 "$TOOL_BIN/$target_name"
+}
+
+# Shortens every wait to 100 ms. It must not return at once: the scripts count
+# their attempts, so an instant sleep turns a limit of several seconds into a few
+# milliseconds and fails whenever a process starts slowly.
+install_short_sleep() {
+  printf '#!/bin/sh\nexec "%s" 0.1\n' "$HOST_SLEEP" > "$TOOL_BIN/sleep"
+  chmod 0755 "$TOOL_BIN/sleep"
 }
 
 setup_fixture() {
@@ -256,8 +263,7 @@ setup_fixture() {
   install_mock dnscrypt-control-stat stat
   install_mock dnscrypt-control-chmod chmod
   install_mock dnscrypt-control-chown chown
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   install_mock dnscrypt-control-busybox busybox-mock
   cp "$TOOL_BIN/busybox-mock" "$TOOL_BIN/busybox"
   install_mock dnscrypt-control-nslookup nslookup
@@ -3201,8 +3207,7 @@ test_config_check_pid_reuse_is_not_sigkilled() {
 
   output=$(run_control start 2>&1)
   status=$?
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   [ "$status" -ne 0 ] || fail "timed-out config check was reported successful" || return 1
   assert_contains "$output" 'source_cache_unavailable' \
     "timed-out config check was not classified" || return 1
@@ -3369,8 +3374,7 @@ test_quick_mode_rewrite_is_scoped_atomic_and_fail_closed() {
       "$MOCK_DAEMON_START_MODE changed the live TOML" || return 1
     rm -f "$MODULE_DIR/state/shutdown-requested"
   done
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   MOCK_DAEMON_START_MODE=success
   unset DNSCRYPT_CONFIG_CHECK_TIMEOUT_SECONDS
   export MOCK_DAEMON_START_MODE
