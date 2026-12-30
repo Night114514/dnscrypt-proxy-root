@@ -225,7 +225,8 @@ sh "$DPR_CTL" update
 - `strict` primarily governs ordinary Do53. It does not guarantee interception of app-owned DoH/DoT,
   every VPN DNS path, or every network namespace.
 - Strict mode blocks IPv6 Do53 rather than redirecting it to an IPv6 listener. That is separate from
-  returning AAAA records or using an IPv6 upstream. IPv6-only networks require device testing.
+  returning AAAA records or using an IPv6 upstream. On a network that only offers IPv6 DNS servers,
+  apps cannot resolve names in strict; the module detects this and reports `ipv6_dns_blocked`.
 - Startup/recovery removes old policy before local readiness and adds strict policy only after the
   bounded preflight succeeds. That interval is deliberately fail-open.
 - Query logging is enabled in the default template for statistics and sampled route checks. Inspect

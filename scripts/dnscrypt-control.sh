@@ -863,6 +863,61 @@ remove_iptables() {
   return "$_remove_status"
 }
 
+# Prints how many DNS packets strict has redirected (IPv4) and rejected (IPv6).
+# Fails if a rule cannot be read.
+strict_dns_packets() {
+  iptables -t nat -L DNSCRYPT_PROXY -n -v -x 2>/dev/null \
+    | awk '$3 == "DNAT" { n += $1; seen = 1 } END { print n + 0; exit !seen }' \
+    && ip6tables -t filter -L DNSCRYPT_PROXY6 -n -v -x 2>/dev/null \
+      | awk '$3 == "REJECT" { n += $1; seen = 1 } END { print n + 0; exit !seen }'
+}
+
+# strict rejects IPv6 DNS, because dnscrypt-proxy only listens on IPv4. If a
+# network has no IPv4 DNS server, apps can then resolve nothing, although every
+# part of this module works. Prints "blocked" in that case, otherwise "ok", and
+# nothing if the firewall cannot be read.
+check_ipv6_dns() {
+  if [ "$(get_dns_mode 2>/dev/null)" != strict ] || ! load_firewall_token; then
+    rm -f "$IPV6_DNS_STATE_FILE"
+    echo ok
+    return 0
+  fi
+  _ipv6_dns_packets=$(strict_dns_packets) || return 1
+  # shellcheck disable=SC2046,SC2086
+  set -- $_ipv6_dns_packets $(cat "$IPV6_DNS_STATE_FILE" 2>/dev/null)
+  _ipv6_dns_v4=$1
+  _ipv6_dns_v6=$2
+  # New rules count from zero, so numbers about earlier rules mean nothing.
+  { [ "$#" -eq 6 ] && [ "$3" = "$FIREWALL_TOKEN" ]; } || set -- "$1" "$2" "" 0 0 ok
+  _ipv6_dns_state=ok
+  if [ "$6" = blocked ] || { [ "$1" = "$4" ] && [ "$2" != "$5" ]; }; then
+    # Only IPv6 DNS since the last check. It may come from one app with its own
+    # server, so let Android resolve a name and see which rule that hits. The name
+    # is new, because Android caches answers. The full path matters: the ping of
+    # a static BusyBox may not ask Android's resolver.
+    bounded_diagnostic_command 8 "${DNSCRYPT_SYSTEM_PING:-/system/bin/ping}" -c 1 -W 1 \
+      "dns-check-$$-$(date +%s).invalid" >/dev/null 2>&1
+    _ipv6_dns_packets=$(strict_dns_packets) || return 1
+    # shellcheck disable=SC2086
+    set -- $_ipv6_dns_packets
+    if [ "$1" = "$_ipv6_dns_v4" ] && [ "$2" != "$_ipv6_dns_v6" ]; then
+      _ipv6_dns_state=blocked
+    fi
+  fi
+  _ipv6_dns_tmp="$IPV6_DNS_STATE_FILE.$$.tmp"
+  printf '%s\n' "$FIREWALL_TOKEN $1 $2 $_ipv6_dns_state" > "$_ipv6_dns_tmp" \
+    && mv -f "$_ipv6_dns_tmp" "$IPV6_DNS_STATE_FILE" || return 1
+  echo "$_ipv6_dns_state"
+}
+
+ipv6_dns_is_blocked() {
+  load_firewall_token || return 1
+  case "$(cat "$IPV6_DNS_STATE_FILE" 2>/dev/null)" in
+    "$FIREWALL_TOKEN "*" blocked") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 strict_policy_present() {
   firewall_rules_present || return 1
   [ -f "$PRIVATE_DNS_STATE_FILE" ] || return 1
@@ -1770,7 +1825,10 @@ service_state() {
     return 1
   fi
   case "$_state_mode" in
-    strict) strict_policy_present || { echo "policy_fault"; return 1; } ;;
+    strict)
+      strict_policy_present || { echo "policy_fault"; return 1; }
+      ipv6_dns_is_blocked && { echo "ipv6_dns_blocked"; return 1; }
+      ;;
     upstream_only) upstream_only_policy_present || { echo "policy_fault"; return 1; } ;;
   esac
   if [ "$(upstream_probe_state)" = "offline" ]; then
@@ -4260,6 +4318,7 @@ case "$ACTION" in
   set-dns-mode) set_dns_mode "$@" ;;
   service-state) service_state ;;
   probe-upstream) probe_upstream ;;
+  check-ipv6-dns) check_ipv6_dns ;;
   update) sh "$MODDIR/scripts/update-dnscrypt.sh" force ;;
   check-update) sh "$MODDIR/scripts/update-dnscrypt.sh" check ;;
   auto-update) sh "$MODDIR/scripts/update-dnscrypt.sh" auto ;;
@@ -4290,7 +4349,7 @@ case "$ACTION" in
   save-subscriptions-b64) save_subscriptions_b64 "$@" ;;
   apply-subscriptions) apply_subscriptions ;;
   *)
-    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
+    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|check-ipv6-dns|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
     exit 1
     ;;
 esac

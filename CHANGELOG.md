@@ -21,6 +21,9 @@
   `iptables` call no longer counts as "no rules": stopping used to report success, leave the redirect
   rules behind, and cut off DNS. If the firewall cannot be used, the service now keeps running and
   says so, and an interrupted cleanup can be completed by stopping again.
+- Report a network that only offers IPv6 DNS servers. `strict` blocks IPv6 DNS, so apps cannot
+  resolve anything there, yet the module used to show `healthy`. It now shows `ipv6_dns_blocked`,
+  explains the problem in the WebUI, and sends one notification. IPv6 DNS stays blocked.
 - Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
 
 ### Releases

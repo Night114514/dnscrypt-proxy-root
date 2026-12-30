@@ -25,6 +25,7 @@ printf '%s\n' "$$" > "$_watchdog_tmp" \
   && mv -f "$_watchdog_tmp" "$WATCHDOG_PID_FILE" || exit 1
 
 notify_count=0
+ipv6_dns_notified=0
 restart_pending=1
 WATCHDOG_BASE_INTERVAL_SECONDS=${DNSCRYPT_WATCHDOG_INTERVAL_SECONDS:-60}
 case "$WATCHDOG_BASE_INTERVAL_SECONDS" in
@@ -87,10 +88,20 @@ while [ -f "$MODDIR/module.prop" ]; do
 
   _watchdog_state=$(sh "$MODDIR/scripts/dnscrypt-control.sh" service-state 2>/dev/null || true)
   case "$_watchdog_state" in
-    healthy|degraded)
+    healthy|degraded|ipv6_dns_blocked)
       # Upstream reachability is observability only. Flight mode, Wi-Fi loss,
       # or an unavailable resolver must never restart a healthy local listener.
       sh "$MODDIR/scripts/dnscrypt-control.sh" probe-upstream >/dev/null 2>&1 || true
+      # The same goes for a network without IPv4 DNS. A restart cannot help, but
+      # nothing resolves there in strict, so say why once per stay.
+      case "$(sh "$MODDIR/scripts/dnscrypt-control.sh" check-ipv6-dns 2>/dev/null)" in
+        ok) ipv6_dns_notified=0 ;;
+        blocked)
+          [ "$ipv6_dns_notified" -eq 1 ] || notify_user "目前網絡只提供 IPv6 DNS" \
+            "strict 模式會封鎖 IPv6 DNS，所以 App 暫時查不到域名。請換網絡，或在 WebUI 改用 upstream_only（DNS 將不受保護）"
+          ipv6_dns_notified=1
+          ;;
+      esac
       restart_pending=1
       watchdog_reset_backoff
       continue

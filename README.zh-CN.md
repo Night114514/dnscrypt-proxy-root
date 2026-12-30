@@ -166,7 +166,7 @@ sh "$DPR_CTL" update
 
 - `strict` 主要控制普通 Do53，不能保证拦截 App 自有 DoH／DoT、所有 VPN DNS 路径或其他 namespace。
 - strict 阻止 IPv6 Do53，而不是重定向到 IPv6 listener；这与回答 AAAA 或使用 IPv6 上游不同。
-  IPv6-only 网络仍需真机验收。
+  如果网络只提供 IPv6 DNS，strict 下的 App 会查不到域名；模块会检测并显示 `ipv6_dns_blocked`。
 - 启动／恢复会先移除旧策略，等待本地 DNS 预检成功后再添加 strict 规则；该阶段有意 fail-open。
 - 默认模板启用 query log，用于统计与抽样路径检查。分享前请检查域名数据。解析器 `require_nolog`
   是服务器筛选条件，不代表本地没有 query log。

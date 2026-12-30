@@ -3735,6 +3735,126 @@ test_stop_never_forgets_rules_it_could_not_remove() {
   done
 }
 
+# Adds DNS packets to the counters of the strict rules: <IPv4> <IPv6>.
+add_dns_packets() {
+  for packet_family in "ipv4 $1" "ipv6 $2"; do
+    packet_file="$MOCK_FIREWALL_STATE/${packet_family% *}-dns-packets"
+    printf '%s\n' "$(($(cat "$packet_file" 2>/dev/null || echo 0) + ${packet_family#* }))" > "$packet_file"
+  done
+}
+
+test_strict_reports_a_network_with_only_ipv6_dns() {
+  setup_live_strict_fixture || return 1
+  link_host_tool timeout || return 1
+  MOCK_PING_LOG="$CURRENT_CASE_DIR/ping-log"
+  MOCK_NETWORK_DNS="$CURRENT_CASE_DIR/network-dns"
+  DNSCRYPT_SYSTEM_PING="$TOOL_BIN/ping"
+  export MOCK_PING_LOG MOCK_NETWORK_DNS DNSCRYPT_SYSTEM_PING
+  # Android's resolver asks the DNS servers of the current network, nobody else.
+  cat > "$TOOL_BIN/ping" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$MOCK_PING_LOG"
+for family in $(cat "$MOCK_NETWORK_DNS"); do
+  file="$MOCK_FIREWALL_STATE/$family-dns-packets"
+  printf '%s\n' "$(($(cat "$file") + 2))" > "$file"
+done
+exit 1
+EOF
+  chmod 0755 "$TOOL_BIN/ping"
+
+  # <case>:<IPv4 packets>:<IPv6 packets>:<DNS servers of the network>:<verdict>:<asks Android>
+  # The cases build on each other, like the minutes of a day.
+  for dns_case in \
+    'idle:0:0:ipv4:ok:no' \
+    'both-families:6:6:ipv6 ipv4:ok:no' \
+    'one-app-uses-ipv6:0:4:ipv4:ok:yes' \
+    'ipv6-only:0:8:ipv6:blocked:yes' \
+    'ipv6-only-and-idle:0:0:ipv6:blocked:yes' \
+    'ipv6-only-with-one-ipv4-app:3:8:ipv6:blocked:yes' \
+    'back-on-ipv4:0:0:ipv4:ok:yes' \
+    'ipv6-only-again:0:8:ipv6:blocked:yes' \
+    'no-network:0:0::ok:yes'; do
+    old_ifs=$IFS
+    IFS=:
+    # shellcheck disable=SC2086
+    set -- $dns_case
+    IFS=$old_ifs
+    : > "$MOCK_PING_LOG"
+    printf '%s\n' "$4" > "$MOCK_NETWORK_DNS"
+    add_dns_packets "$2" "$3"
+    output=$(run_control check-ipv6-dns 2>&1)
+    assert_eq "$5" "$output" "$1: wrong verdict" || return 1
+    asked=no
+    [ ! -s "$MOCK_PING_LOG" ] || asked=yes
+    assert_eq "$6" "$asked" "$1: unexpected use of Android's resolver" || return 1
+    output=$(run_control status 2>&1)
+    case "$5" in
+      ok) expected_health='"healthy":true' expected_state='"service_state":"healthy"' ;;
+      *) expected_health='"healthy":false' expected_state='"service_state":"ipv6_dns_blocked"' ;;
+    esac
+    assert_contains "$output" "$expected_health" "$1: wrong health: $output" || return 1
+    assert_contains "$output" "$expected_state" "$1: wrong state: $output" || return 1
+    assert_contains "$output" '"firewall":"strict"' "$1: strict stopped blocking IPv6 DNS" || return 1
+  done
+
+  # A verdict belongs to one set of rules. New rules start counting from zero.
+  printf '%s\n' 'zzzzzz 0 0 blocked' > "$MODULE_DIR/run/ipv6-dns.state"
+  output=$(run_control service-state 2>&1)
+  assert_eq healthy "$output" "a verdict about earlier rules was used" || return 1
+  rules_token=$(cat "$MODULE_DIR/state/firewall-owned.state")
+  printf '%s\n' "${rules_token#*:}" > "$MODULE_DIR/run/ipv6-dns.state"
+  output=$(run_control check-ipv6-dns 2>&1)
+  assert_eq ok "$output" "a damaged state file broke the check" || return 1
+
+  run_control set-dns-mode upstream_only >/dev/null 2>&1 || return 1
+  output=$(run_control check-ipv6-dns 2>&1)
+  unset DNSCRYPT_SYSTEM_PING
+  assert_eq ok "$output" "upstream_only does not block DNS"
+}
+
+test_watchdog_reports_ipv6_only_dns_without_restarting() {
+  MOCK_WATCHDOG_CALLS="$CURRENT_CASE_DIR/watchdog-calls"
+  MOCK_WATCHDOG_TICKS="$CURRENT_CASE_DIR/watchdog-ticks"
+  export MOCK_WATCHDOG_CALLS MOCK_WATCHDOG_TICKS
+  : > "$MOCK_WATCHDOG_CALLS"
+  : > "$MOCK_WATCHDOG_TICKS"
+  # Minutes 2 to 4 and 6 are spent on a network with only IPv6 DNS.
+  cat > "$MODULE_DIR/scripts/dnscrypt-control.sh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$MOCK_WATCHDOG_CALLS"
+case "$1:$(grep -c . "$MOCK_WATCHDOG_TICKS")" in
+  service-state:[2346]) echo ipv6_dns_blocked; exit 1 ;;
+  service-state:*) echo healthy ;;
+  check-ipv6-dns:[2346]) echo blocked ;;
+  check-ipv6-dns:*) echo ok ;;
+esac
+EOF
+  cat > "$TOOL_BIN/sleep" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$MOCK_WATCHDOG_TICKS"
+[ "$(grep -c . "$MOCK_WATCHDOG_TICKS")" -lt 8 ] || rm -f "$MODULE_DIR/module.prop"
+EOF
+  cat > "$TOOL_BIN/cmd" <<'EOF'
+#!/bin/sh
+printf '%s\n' "notification: $*" >> "$MOCK_WATCHDOG_CALLS"
+EOF
+  chmod 0755 "$MODULE_DIR/scripts/dnscrypt-control.sh" "$TOOL_BIN/sleep" "$TOOL_BIN/cmd"
+  : > "$MODULE_DIR/module.prop"
+  DNSCRYPT_WATCHDOG_INTERVAL_SECONDS=60
+  DNSCRYPT_WATCHDOG_TEST_SLEEP="$TOOL_BIN/sleep"
+  export DNSCRYPT_WATCHDOG_INTERVAL_SECONDS DNSCRYPT_WATCHDOG_TEST_SLEEP
+  run_module_script "$MODULE_DIR/scripts/watchdog.sh"
+  status=$?
+  unset DNSCRYPT_WATCHDOG_INTERVAL_SECONDS DNSCRYPT_WATCHDOG_TEST_SLEEP
+  assert_eq 0 "$status" "the watchdog failed" || return 1
+  assert_file_not_exact_line "$MOCK_WATCHDOG_CALLS" start \
+    "the watchdog restarted a working service because the network has no IPv4 DNS" || return 1
+  assert_eq '60 60 60 60 60 60 60 60 ' "$(tr '\n' ' ' < "$MOCK_WATCHDOG_TICKS")" \
+    "the watchdog changed its pace" || return 1
+  assert_eq 2 "$(grep -c '^notification: .*IPv6 DNS' "$MOCK_WATCHDOG_CALLS")" \
+    "each stay on such a network must be reported exactly once"
+}
+
 test_watchdog_uses_capped_backoff_and_resets() {
   watchdog_sleep_log="$CURRENT_CASE_DIR/watchdog-sleeps"
   watchdog_sleep_count="$CURRENT_CASE_DIR/watchdog-sleep-count"
@@ -4238,6 +4358,8 @@ run_case 'strict leaves route_localnet off' test_strict_leaves_route_localnet_of
 run_case 'strict waits for a busy xtables lock' test_strict_waits_for_a_busy_xtables_lock
 run_case 'stop keeps the daemon while the firewall is unavailable' test_stop_keeps_the_daemon_while_the_firewall_is_unavailable
 run_case 'stop never forgets rules it could not remove' test_stop_never_forgets_rules_it_could_not_remove
+run_case 'strict reports a network with only IPv6 DNS' test_strict_reports_a_network_with_only_ipv6_dns
+run_case 'watchdog reports IPv6-only DNS without restarting' test_watchdog_reports_ipv6_only_dns_without_restarting
 run_case 'watchdog retry backoff is capped and reset by recovery or control' test_watchdog_uses_capped_backoff_and_resets
 run_case 'WebUI assets and Android portability source invariants' test_webui_relative_assets_and_android_source_invariants
 

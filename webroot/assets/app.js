@@ -12,6 +12,7 @@
       'dynamic.applied': 'Applied', 'dynamic.pending': 'Pending', 'dynamic.unavailable': 'Unavailable',
       'dynamic.none': 'None', 'dynamic.online': 'Online', 'dynamic.offline': 'Offline',
       'dynamic.healthy': 'Healthy', 'dynamic.degraded': 'Degraded', 'dynamic.strict': 'Strict',
+      'dynamic.ipv6_dns_blocked': 'IPv6 DNS blocked',
       'dynamic.upstream_only': 'Upstream only', 'dynamic.present': 'Present', 'dynamic.absent': 'Absent',
       'dynamic.policyAffected': 'Strict mode redirected this destination query. This is not a “direct DNS” policy-bypass test.',
       'dynamic.directDestination': 'The module did not globally redirect this destination query; the result still represents only this sample.',
@@ -26,6 +27,7 @@
       'overview.eyebrow': '執行期真實狀態', 'overview.title': '服務總覽',
       'overview.subtitle': '顯示 Root 控制腳本回報的即時狀態，不由 WebUI 猜測。',
       'overview.pendingTitle': 'Canonical 變更尚待套用。', 'overview.pendingBody': '重新啟動服務，才會把已儲存的 generation 發佈給 daemon。',
+      'overview.ipv6DnsTitle': '目前網絡只提供 IPv6 DNS。', 'overview.ipv6DnsBody': '嚴格模式會封鎖 IPv6 DNS，所以 App 現在查不到任何域名。請換網絡，或改用僅上游模式（DNS 將不受保護）。',
       'overview.serviceActions': '服務操作', 'overview.serviceHelp': '後端鎖會序列化所有生命週期操作。',
       'overview.integrationMode': 'Android DNS 整合', 'overview.integrationHelp': '嚴格模式會重新導向裝置 DNS；僅上游模式不改全域路由。',
       'overview.runtimeDetails': '執行期詳情', 'overview.runtimeDetailsHelp': '診斷啟動失敗或策略錯誤時可使用的證據。',
@@ -69,6 +71,7 @@
       'about.deviceEvidence': '裝置證據', 'about.deviceEvidenceBody': '桌面 shell 測試不能取代實機驗收；repository 已發布具日期嘅 Xiaomi 14T Pro / KernelSU 報告，適用範圍刻意受限。',
       'dynamic.running': '運行中', 'dynamic.stopped': '已停止', 'dynamic.yes': '是', 'dynamic.no': '否',
       'dynamic.applied': '已套用', 'dynamic.pending': '待套用', 'dynamic.unavailable': '不可用',
+      'dynamic.ipv6_dns_blocked': 'IPv6 DNS 被封鎖',
       'dynamic.policyAffected': '嚴格模式已重新導向這個目的地查詢；這不是繞過策略的「直接 DNS」測試。',
       'dynamic.directDestination': '此目的地查詢未受模組全域重新導向；結果仍只代表本次樣本。',
     },
@@ -80,6 +83,7 @@
       'nav.diagnostics': '诊断', 'nav.statistics': '统计', 'nav.logs': '日志', 'nav.updates': '更新', 'nav.backup': '备份与恢复', 'nav.about': '关于',
       'overview.eyebrow': '运行时真实状态', 'overview.title': '服务概览', 'overview.subtitle': '显示 Root 控制脚本报告的实时状态，不由 WebUI 猜测。',
       'overview.pendingTitle': 'Canonical 更改尚未应用。', 'overview.pendingBody': '重启服务后，保存的 generation 才会发布给 daemon。',
+      'overview.ipv6DnsTitle': '当前网络只提供 IPv6 DNS。', 'overview.ipv6DnsBody': '严格模式会阻止 IPv6 DNS，所以 App 现在查不到任何域名。请换网络，或改用仅上游模式（DNS 将不受保护）。',
       'overview.serviceActions': '服务操作', 'overview.serviceHelp': '后端锁会串行化所有生命周期操作。',
       'overview.integrationMode': 'Android DNS 集成', 'overview.integrationHelp': '严格模式会重定向设备 DNS；仅上游模式不改全局路由。',
       'overview.runtimeDetails': '运行时详情', 'overview.runtimeDetailsHelp': '诊断启动失败或策略错误时可使用的证据。',
@@ -121,6 +125,7 @@
       'about.deviceEvidence': '设备证据', 'about.deviceEvidenceBody': '桌面 shell 测试不能取代真机验收；repository 已发布带日期的 Xiaomi 14T Pro / KernelSU 报告，适用范围刻意受限。',
       'dynamic.running': '运行中', 'dynamic.stopped': '已停止', 'dynamic.yes': '是', 'dynamic.no': '否',
       'dynamic.applied': '已应用', 'dynamic.pending': '待应用', 'dynamic.unavailable': '不可用',
+      'dynamic.ipv6_dns_blocked': 'IPv6 DNS 被阻止',
       'dynamic.policyAffected': '严格模式已重定向这个目的地查询；这不是绕过策略的“直接 DNS”测试。',
       'dynamic.directDestination': '此目的地查询未受模块全局重定向；结果仍只代表本次样本。',
     },
@@ -217,6 +222,7 @@
     byId('statusApply').textContent = `Apply ${dynamicValue(status.config_apply_state)}`;
 
     byId('pendingNotice').classList.toggle('hidden', status.config_apply_state !== 'pending');
+    byId('ipv6DnsNotice').classList.toggle('hidden', state !== 'ipv6_dns_blocked');
     byId('detailManager').textContent = status.manager || '—';
     byId('detailVersion').textContent = status.version || '—';
     byId('detailUid').textContent = status.uid || '—';

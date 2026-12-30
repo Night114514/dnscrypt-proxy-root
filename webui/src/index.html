@@ -62,6 +62,10 @@
             <strong data-i18n="overview.pendingTitle">Canonical changes are pending.</strong>
             <span data-i18n="overview.pendingBody">Restart the service to publish the saved generation to the daemon.</span>
           </div>
+          <div class="notice warning hidden" id="ipv6DnsNotice" role="status">
+            <strong data-i18n="overview.ipv6DnsTitle">This network only offers IPv6 DNS.</strong>
+            <span data-i18n="overview.ipv6DnsBody">Strict blocks IPv6 DNS, so apps cannot resolve any name right now. Use another network, or switch to upstream-only, which leaves DNS unprotected.</span>
+          </div>
           <div class="status-grid" id="statusGrid" aria-live="polite">
             <article class="metric"><span data-i18n="status.service">Service</span><strong id="statusService">—</strong><small id="statusPid">PID —</small></article>
             <article class="metric"><span data-i18n="status.health">Health</span><strong id="statusHealth">—</strong><small id="statusLocalDns">Local DNS —</small></article>
