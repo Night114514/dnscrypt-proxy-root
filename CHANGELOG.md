@@ -17,6 +17,10 @@
   logs behind either.
 - Stop setting `route_localnet=1` in `strict`. Redirecting the device's own DNS queries does not need
   it, and it let other machines on the same network reach services that listen on `127.0.0.1` only.
+- Wait for the xtables lock instead of failing when Android is changing the firewall. A failed
+  `iptables` call no longer counts as "no rules": stopping used to report success, leave the redirect
+  rules behind, and cut off DNS. If the firewall cannot be used, the service now keeps running and
+  says so, and an interrupted cleanup can be completed by stopping again.
 
 ## v1.0.0 (2026-10-01)
 

@@ -182,6 +182,7 @@ setup_fixture() {
   MOCK_FLOCK_STATE="$CURRENT_CASE_DIR/flock-state"
   MOCK_MANAGED_FIREWALL_POLICY=absent
   MOCK_FOREIGN_IPV6_REJECTS=absent
+  MOCK_XTABLES_LOCK=free
   MOCK_PRIVATE_DNS_MODE=opportunistic
   MOCK_PRIVATE_DNS_SPECIFIER=null
   MOCK_PRIVATE_DNS_MODE_FILE="$CURRENT_CASE_DIR/private-dns-mode"
@@ -295,7 +296,7 @@ setup_fixture() {
   export MOCK_HOST_SLEEP MOCK_HOST_SH MODULE_DIR
   export MOCK_FLOCK_FAILURES MOCK_FLOCK_STATE
   export MOCK_MANAGED_FIREWALL_POLICY MOCK_FOREIGN_IPV6_REJECTS MOCK_FIREWALL_STATEFUL
-  export MOCK_MANAGED_FIREWALL_POLICY_FILE
+  export MOCK_MANAGED_FIREWALL_POLICY_FILE MOCK_XTABLES_LOCK
   export MOCK_PRIVATE_DNS_MODE MOCK_PRIVATE_DNS_SPECIFIER MOCK_SETTINGS_FAIL_MODE_PUT
   export MOCK_SETTINGS_FAIL_MODE_PUT_VALUE
   export MOCK_PRIVATE_DNS_MODE_FILE MOCK_PRIVATE_DNS_SPECIFIER_FILE
@@ -3659,6 +3660,69 @@ test_strict_leaves_route_localnet_off() {
   assert_contains "$output" '"service_state":"healthy"' "strict is not healthy without route_localnet: $output"
 }
 
+test_strict_waits_for_a_busy_xtables_lock() {
+  # Android's netd holds the lock whenever it changes the firewall itself.
+  for MOCK_XTABLES_LOCK in busy busy-android7; do
+    export MOCK_XTABLES_LOCK
+    setup_live_strict_fixture || return 1
+    assert_eq present "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$MOCK_XTABLES_LOCK: strict installed no policy" || return 1
+    output=$(run_control set-dns-mode upstream_only 2>&1)
+    status=$?
+    assert_eq 0 "$status" "$MOCK_XTABLES_LOCK: strict could not be left: $output" || return 1
+    assert_eq absent "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$MOCK_XTABLES_LOCK: leaving strict left the policy behind" || return 1
+    rm -f "$MODULE_DIR/state/dns-mode.state"
+  done
+}
+
+test_stop_keeps_the_daemon_while_the_firewall_is_unavailable() {
+  setup_live_strict_fixture || return 1
+  # A separate process stands in for the daemon, because stop may really kill it.
+  "$HOST_SLEEP" 60 &
+  daemon_pid=$!
+  mv "$DNSCRYPT_PROC_ROOT/$$" "$DNSCRYPT_PROC_ROOT/$daemon_pid"
+  printf '%s\n' "$daemon_pid" > "$MODULE_DIR/run/dnscrypt-proxy.pid"
+  MOCK_XTABLES_LOCK=stuck
+  export MOCK_XTABLES_LOCK
+
+  output=$(run_control stop 2>&1)
+  status=$?
+  kill "$daemon_pid" 2>/dev/null
+  daemon_was_running=$?
+  [ "$status" -ne 0 ] || fail "stop reported success although the redirect rules remain" || return 1
+  assert_eq 0 "$daemon_was_running" \
+    "stop killed the daemon but left the redirect rules, which cuts off DNS" || return 1
+  assert_contains "$output" 'keeps running' "stop does not say that the service still runs" || return 1
+  assert_not_exists "$MODULE_DIR/run/user_stopped" "the refused stop disabled the watchdog's recovery"
+}
+
+test_stop_never_forgets_rules_it_could_not_remove() {
+  marker="$MODULE_DIR/state/firewall-owned.state"
+  # The lock is held during the whole stop, or taken after the IPv4 chain is gone.
+  for lock_case in stuck stuck-after-ipv4; do
+    setup_live_strict_fixture || return 1
+    rm -rf "${DNSCRYPT_PROC_ROOT:?}/$$" "$MODULE_DIR/run/dnscrypt-proxy.pid"
+    MOCK_XTABLES_LOCK=$lock_case
+    export MOCK_XTABLES_LOCK
+    output=$(run_control stop 2>&1)
+    status=$?
+    [ "$status" -ne 0 ] || fail "$lock_case: stop reported success but left firewall rules behind" || return 1
+    [ -f "$marker" ] || fail "$lock_case: stop dropped the ownership marker of existing rules" || return 1
+
+    MOCK_XTABLES_LOCK=free
+    export MOCK_XTABLES_LOCK
+    rm -f "$MOCK_FIREWALL_STATE/stuck"
+    output=$(run_control stop 2>&1)
+    status=$?
+    assert_eq 0 "$status" "$lock_case: a second stop could not finish the cleanup: $output" || return 1
+    assert_not_exists "$marker" "$lock_case: the completed cleanup left the ownership marker" || return 1
+    assert_eq absent "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$lock_case: the completed cleanup left firewall rules" || return 1
+    rm -f "$MOCK_FIREWALL_STATE/ipv4-removed" "$MOCK_FIREWALL_STATE"/ip*tables-*
+  done
+}
+
 test_watchdog_uses_capped_backoff_and_resets() {
   watchdog_sleep_log="$CURRENT_CASE_DIR/watchdog-sleeps"
   watchdog_sleep_count="$CURRENT_CASE_DIR/watchdog-sleep-count"
@@ -4158,6 +4222,9 @@ run_case 'Private DNS guard covers a quick reboot after disable' test_private_dn
 run_case 'Private DNS guard is removed after an ordinary restore' test_private_dns_guard_is_removed_after_ordinary_restore
 run_case 'uninstall at early boot leaves Private DNS to the guard' test_uninstall_at_early_boot_leaves_private_dns_to_the_guard
 run_case 'strict leaves route_localnet off' test_strict_leaves_route_localnet_off
+run_case 'strict waits for a busy xtables lock' test_strict_waits_for_a_busy_xtables_lock
+run_case 'stop keeps the daemon while the firewall is unavailable' test_stop_keeps_the_daemon_while_the_firewall_is_unavailable
+run_case 'stop never forgets rules it could not remove' test_stop_never_forgets_rules_it_could_not_remove
 run_case 'watchdog retry backoff is capped and reset by recovery or control' test_watchdog_uses_capped_backoff_and_resets
 run_case 'WebUI assets and Android portability source invariants' test_webui_relative_assets_and_android_source_invariants
 

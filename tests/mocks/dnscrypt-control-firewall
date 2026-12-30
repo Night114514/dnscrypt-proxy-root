@@ -2,7 +2,27 @@
 set -u
 
 tool=${0##*/}
+
+# iptables takes the xtables lock before it does anything. With -w it waits for
+# the lock, without -w it gives up at once with status 4. "stuck" stands for a
+# lock that is held longer than any wait. Android 7 only knows -w without seconds.
+xtables_wait=0
+if [ "${1:-}" = -w ]; then
+  xtables_wait=1
+  shift
+  case "${1:-}" in
+    [0-9]*)
+      [ "${MOCK_XTABLES_LOCK:-}" != busy-android7 ] || exit 2
+      shift
+      ;;
+  esac
+fi
 arguments=$*
+case "${MOCK_XTABLES_LOCK:-free}" in
+  busy*) [ "$xtables_wait" = 1 ] || exit 4 ;;
+  stuck) exit 4 ;;
+  stuck-after-*) [ ! -e "$MOCK_FIREWALL_STATE/stuck" ] || exit 4 ;;
+esac
 printf '%s %s\n' "$tool" "$arguments" >> "$MOCK_CALL_LOG"
 
 managed_policy=${MOCK_MANAGED_FIREWALL_POLICY:-present}
@@ -21,6 +41,7 @@ fi
 
 case "$tool $arguments" in
   "iptables -t nat -S DNSCRYPT_PROXY")
+    [ ! -e "$MOCK_FIREWALL_STATE/ipv4-removed" ] || exit 1
     case "$managed_policy" in
       present)
         printf '%s\n' '-N DNSCRYPT_PROXY'
@@ -133,6 +154,15 @@ if [ "${MOCK_FIREWALL_STATEFUL:-0}" = 1 ]; then
     *" -I OUTPUT "*" -j DNSCRYPT_PROXY "*|*" -I OUTPUT "*" -j DNSCRYPT_PROXY6 "*)
       printf '%s\n' present > "$MOCK_MANAGED_FIREWALL_POLICY_FILE"
       ;;
+    *" -X DNSCRYPT_PROXY "*)
+      if [ "${MOCK_XTABLES_LOCK:-}" = stuck-after-ipv4 ]; then
+        : > "$MOCK_FIREWALL_STATE/ipv4-removed"
+        : > "$MOCK_FIREWALL_STATE/stuck"
+        exit 0
+      fi
+      ;;
+  esac
+  case " $arguments " in
     *" -X DNSCRYPT_PROXY "*|*" -X DNSCRYPT_PROXY6 "*)
       printf '%s\n' absent > "$MOCK_MANAGED_FIREWALL_POLICY_FILE"
       rm -f "$MOCK_FIREWALL_STATE/ipv4-output-order"

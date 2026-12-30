@@ -476,11 +476,34 @@ write_firewall_marker() {
   [ "$(firewall_marker_state)" = valid ]
 }
 
-firewall_chain_exists() {
-  _chain_tool="$1"
-  _chain_table="$2"
-  _chain_name="$3"
-  "$_chain_tool" -t "$_chain_table" -S "$_chain_name" >/dev/null 2>&1
+# Android's netd changes the same tables and holds the xtables lock while it does.
+# Wait for the lock; without -w iptables gives up at once with status 4. Android 7
+# only knows -w without a limit and answers "-w 5" with a usage error, status 2.
+run_iptables() {
+  _iptables_tool="$1"
+  shift
+  command "$_iptables_tool" -w 5 "$@"
+  _iptables_status=$?
+  [ "$_iptables_status" -eq 2 ] || return "$_iptables_status"
+  command "$_iptables_tool" -w "$@"
+}
+# Defined only for tools that exist, so has_cmd keeps working.
+if has_cmd iptables; then iptables() { run_iptables iptables "$@"; }; fi
+if has_cmd ip6tables; then ip6tables() { run_iptables ip6tables "$@"; }; fi
+
+# Prints which module chains exist: none, both, one or unknown. iptables answers 1
+# for a missing chain; any other failure says nothing about the rules.
+firewall_chains_state() {
+  iptables -t nat -S DNSCRYPT_PROXY >/dev/null 2>&1
+  _chains_v4=$?
+  ip6tables -t filter -S DNSCRYPT_PROXY6 >/dev/null 2>&1
+  _chains_v6=$?
+  case "$_chains_v4:$_chains_v6" in
+    0:0) echo both ;;
+    1:1) echo none ;;
+    0:1|1:0) echo one ;;
+    *) echo unknown ;;
+  esac
 }
 
 firewall_legacy_shape_exact() {
@@ -604,8 +627,7 @@ remove_exact_legacy_firewall() {
     && iptables -t nat -X DNSCRYPT_PROXY >/dev/null 2>&1 \
     && ip6tables -t filter -F DNSCRYPT_PROXY6 >/dev/null 2>&1 \
     && ip6tables -t filter -X DNSCRYPT_PROXY6 >/dev/null 2>&1 \
-    && ! firewall_chain_exists iptables nat DNSCRYPT_PROXY \
-    && ! firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6
+    && [ "$(firewall_chains_state)" = none ]
 }
 
 prepare_firewall_ownership() {
@@ -613,29 +635,23 @@ prepare_firewall_ownership() {
   case "$_firewall_marker_state" in
     valid)
       load_firewall_token || return 1
-      _v4_chain_present=0
-      _v6_chain_present=0
-      firewall_chain_exists iptables nat DNSCRYPT_PROXY && _v4_chain_present=1
-      firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6 && _v6_chain_present=1
-      if [ "$_v4_chain_present" -eq 0 ] && [ "$_v6_chain_present" -eq 0 ]; then
-        # A complete external firewall reset removed both token-bound chains.
-        # Clear the now-stale generation and acquire new chains exclusively.
-        rm -f "$FIREWALL_OWNERSHIP_FILE" || return 1
-      elif [ "$_v4_chain_present" -eq 1 ] && [ "$_v6_chain_present" -eq 1 ] \
-        && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
-        return 0
-      else
-        # A partial or mismatched generation is ambiguous. Never flush it.
-        return 1
-      fi
+      case "$(firewall_chains_state)" in
+        none)
+          # A complete external firewall reset removed both token-bound chains.
+          # Clear the now-stale generation and acquire new chains exclusively.
+          rm -f "$FIREWALL_OWNERSHIP_FILE" || return 1
+          ;;
+        both)
+          firewall_owned_chains_exact "$FIREWALL_TOKEN"
+          return
+          ;;
+        # A partial or unreadable generation is ambiguous. Never flush it.
+        *) return 1 ;;
+      esac
       ;;
     invalid) return 1 ;;
   esac
-  _v4_chain_present=0
-  _v6_chain_present=0
-  firewall_chain_exists iptables nat DNSCRYPT_PROXY && _v4_chain_present=1
-  firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6 && _v6_chain_present=1
-  if [ "$_v4_chain_present" -ne 0 ] || [ "$_v6_chain_present" -ne 0 ]; then
+  if [ "$(firewall_chains_state)" != none ]; then
     # v0.9.0 created these chains before a token-bound ownership marker existed.
     # Exact shape alone is not provenance: adoption additionally requires the
     # one-boot installer marker derived from a trusted old module version.
@@ -752,13 +768,8 @@ firewall_rules_absent() {
   _adoption_marker_state=$(boot_marker_state "$LEGACY_FIREWALL_ADOPTION_FILE")
   case "$_adoption_marker_state" in
     valid)
-      has_cmd iptables && has_cmd ip6tables || return 1
-      if ! firewall_chain_exists iptables nat DNSCRYPT_PROXY \
-        && ! firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6; then
-        rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || return 1
-      else
-        return 1
-      fi
+      [ "$(firewall_chains_state)" = none ] || return 1
+      rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || return 1
       ;;
     invalid) return 1 ;;
   esac
@@ -776,22 +787,29 @@ remove_iptables() {
       if ! load_firewall_token; then
         _remove_status=1
       else
-        _remove_v4_present=0
-        _remove_v6_present=0
-        has_cmd iptables \
-          && firewall_chain_exists iptables nat "$CHAIN" && _remove_v4_present=1
-        has_cmd ip6tables \
-          && firewall_chain_exists ip6tables filter "$IP6_CHAIN" && _remove_v6_present=1
-        if [ "$_remove_v4_present" -eq 0 ] && [ "$_remove_v6_present" -eq 0 ]; then
-          rm -f "$FIREWALL_OWNERSHIP_FILE" || _remove_status=1
-        elif [ "$_remove_v4_present" -eq 1 ] && [ "$_remove_v6_present" -eq 1 ] \
-          && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
-          _remove_owned=1
-        else
-          # A marker never authorizes deletion of a partial or token-mismatched
-          # chain generation. Preserve it for explicit administrator recovery.
-          _remove_status=1
-        fi
+        _remove_chains=$(firewall_chains_state)
+        case "$_remove_chains" in
+          none)
+            rm -f "$FIREWALL_OWNERSHIP_FILE" "$FIREWALL_REMOVAL_FILE" || _remove_status=1
+            ;;
+          one|both)
+            # Ownership was proven before a removal started, so a removal that
+            # was cut short may continue with whatever chains it left.
+            if [ "$(cat "$FIREWALL_REMOVAL_FILE" 2>/dev/null)" = "$FIREWALL_TOKEN" ]; then
+              _remove_owned=1
+            elif [ "$_remove_chains" = both ] \
+              && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
+              printf '%s\n' "$FIREWALL_TOKEN" > "$FIREWALL_REMOVAL_FILE" || true
+              _remove_owned=1
+            else
+              # A marker never authorizes deletion of a partial or token-mismatched
+              # chain generation. Preserve it for explicit administrator recovery.
+              _remove_status=1
+            fi
+            ;;
+          # iptables could not tell. Keep the marker so a later attempt can clean up.
+          *) _remove_status=1 ;;
+        esac
       fi
       ;;
     invalid) _remove_status=1 ;;
@@ -800,40 +818,26 @@ remove_iptables() {
       if [ "$_remove_adoption_state" = valid ]; then
         if firewall_legacy_shape_exact && remove_exact_legacy_firewall; then
           rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || _remove_status=1
+        elif [ "$(firewall_chains_state)" = none ]; then
+          rm -f "$LEGACY_FIREWALL_ADOPTION_FILE"
         else
-          _remove_v4_present=0
-          _remove_v6_present=0
-          has_cmd iptables \
-            && firewall_chain_exists iptables nat "$CHAIN" && _remove_v4_present=1
-          has_cmd ip6tables \
-            && firewall_chain_exists ip6tables filter "$IP6_CHAIN" && _remove_v6_present=1
-          if [ "$_remove_v4_present" -eq 0 ] && [ "$_remove_v6_present" -eq 0 ]; then
-            rm -f "$LEGACY_FIREWALL_ADOPTION_FILE"
-          else
-            _remove_status=1
-          fi
+          _remove_status=1
         fi
       elif [ "$_remove_adoption_state" = invalid ]; then
         _remove_status=1
       fi
       ;;
   esac
-  if [ "$_remove_owned" -eq 1 ] && has_cmd iptables; then
+  if [ "$_remove_owned" -eq 1 ]; then
     while iptables -t nat -D OUTPUT -p udp --dport 53 -j "$CHAIN" >/dev/null 2>&1; do :; done
     while iptables -t nat -D OUTPUT -p tcp --dport 53 -j "$CHAIN" >/dev/null 2>&1; do :; done
     iptables -t nat -F "$CHAIN" >/dev/null 2>&1 || true
     iptables -t nat -X "$CHAIN" >/dev/null 2>&1 || true
-  fi
-  if [ "$_remove_owned" -eq 1 ] && has_cmd ip6tables; then
     while ip6tables -t filter -D OUTPUT -j "$IP6_CHAIN" >/dev/null 2>&1; do :; done
     ip6tables -t filter -F "$IP6_CHAIN" >/dev/null 2>&1 || true
     ip6tables -t filter -X "$IP6_CHAIN" >/dev/null 2>&1 || true
-  fi
-  if [ "$_remove_owned" -eq 1 ]; then
-    if has_cmd iptables && has_cmd ip6tables \
-      && ! firewall_chain_exists iptables nat "$CHAIN" \
-      && ! firewall_chain_exists ip6tables filter "$IP6_CHAIN"; then
-      rm -f "$FIREWALL_OWNERSHIP_FILE"
+    if [ "$(firewall_chains_state)" = none ]; then
+      rm -f "$FIREWALL_OWNERSHIP_FILE" "$FIREWALL_REMOVAL_FILE"
     else
       _remove_status=1
     fi
@@ -851,7 +855,11 @@ remove_iptables() {
       ;;
     invalid) _remove_status=1 ;;
   esac
-  log_msg "$CONTROL_LOG" "Removed DNS redirection rules."
+  if [ "$_remove_status" -eq 0 ]; then
+    log_msg "$CONTROL_LOG" "Removed DNS redirection rules."
+  else
+    log_msg "$CONTROL_LOG" "DNS redirection rules could not be removed completely."
+  fi
   return "$_remove_status"
 }
 
@@ -1666,6 +1674,13 @@ terminate_dnscrypt_process() {
 }
 
 stop_service() {
+  # Without the daemon the redirect rules would cut off DNS. If iptables cannot
+  # even be read right now, keep both and let the caller try again.
+  if [ "$(firewall_marker_state)" = valid ] && [ "$(firewall_chains_state)" = unknown ]; then
+    log_msg "$SERVICE_LOG" "dnscrypt-proxy was not stopped because the firewall is unavailable."
+    echo "The firewall is busy, so dnscrypt-proxy keeps running. Try again in a moment."
+    return 1
+  fi
   # Mark this as an intentional stop so the service watchdog does not treat it as a
   # crash. start_service removes the marker again.
   : > "$USER_STOPPED_FILE"
