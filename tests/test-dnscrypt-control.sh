@@ -3758,7 +3758,7 @@ test_stop_keeps_the_daemon_while_the_firewall_is_unavailable() {
   daemon_pid=$!
   mv "$DNSCRYPT_PROC_ROOT/$$" "$DNSCRYPT_PROC_ROOT/$daemon_pid"
   printf '%s\n' "$daemon_pid" > "$MODULE_DIR/run/dnscrypt-proxy.pid"
-  MOCK_XTABLES_LOCK=stuck
+  MOCK_XTABLES_LOCK=${1:-stuck}
   export MOCK_XTABLES_LOCK
 
   output=$(run_control stop 2>&1)
@@ -3770,6 +3770,10 @@ test_stop_keeps_the_daemon_while_the_firewall_is_unavailable() {
     "stop killed the daemon but left the redirect rules, which cuts off DNS" || return 1
   assert_contains "$output" 'keeps running' "stop does not say that the service still runs" || return 1
   assert_not_exists "$MODULE_DIR/run/user_stopped" "the refused stop disabled the watchdog's recovery"
+}
+
+test_stop_keeps_the_daemon_when_the_firewall_becomes_unavailable() {
+  test_stop_keeps_the_daemon_while_the_firewall_is_unavailable stuck-at-removal
 }
 
 test_stop_never_forgets_rules_it_could_not_remove() {
@@ -4424,6 +4428,7 @@ run_case 'uninstall at early boot leaves Private DNS to the guard' test_uninstal
 run_case 'strict leaves route_localnet off' test_strict_leaves_route_localnet_off
 run_case 'strict waits for a busy xtables lock' test_strict_waits_for_a_busy_xtables_lock
 run_case 'stop keeps the daemon while the firewall is unavailable' test_stop_keeps_the_daemon_while_the_firewall_is_unavailable
+run_case 'stop keeps the daemon when the firewall becomes unavailable' test_stop_keeps_the_daemon_when_the_firewall_becomes_unavailable
 run_case 'stop never forgets rules it could not remove' test_stop_never_forgets_rules_it_could_not_remove
 run_case 'strict reports a network with only IPv6 DNS' test_strict_reports_a_network_with_only_ipv6_dns
 run_case 'watchdog reports IPv6-only DNS without restarting' test_watchdog_reports_ipv6_only_dns_without_restarting

@@ -762,6 +762,15 @@ firewall_rules_present() {
     && firewall_owned_policy_exact "$FIREWALL_TOKEN"
 }
 
+# Do the module's rules still send DNS to dnscrypt-proxy? Also true if iptables
+# cannot tell.
+dns_is_redirected() {
+  [ "$(firewall_marker_state)" = valid ] || return 1
+  _redirect_rules=$(iptables -t nat -S OUTPUT 2>/dev/null) || return 0
+  case "$_redirect_rules" in *" -j DNSCRYPT_PROXY"*) return 0 ;; esac
+  return 1
+}
+
 firewall_rules_absent() {
   _absent_marker_state=$(firewall_marker_state)
   case "$_absent_marker_state" in
@@ -1735,9 +1744,11 @@ terminate_dnscrypt_process() {
 }
 
 stop_service() {
-  # Without the daemon the redirect rules would cut off DNS. If iptables cannot
-  # even be read right now, keep both and let the caller try again.
-  if [ "$(firewall_marker_state)" = valid ] && [ "$(firewall_chains_state)" = unknown ]; then
+  # Without the daemon the redirect rules would cut off DNS, so they go first. If
+  # iptables cannot remove them right now, keep both and let the caller try again.
+  _stop_cleanup_status=0
+  remove_iptables >/dev/null 2>&1 || _stop_cleanup_status=1
+  if [ "$_stop_cleanup_status" -ne 0 ] && dns_is_redirected; then
     log_msg "$SERVICE_LOG" "dnscrypt-proxy was not stopped because the firewall is unavailable."
     echo "The firewall is busy, so dnscrypt-proxy keeps running. Try again in a moment."
     return 1
@@ -1747,9 +1758,7 @@ stop_service() {
   : > "$USER_STOPPED_FILE"
   rm -f "$STARTUP_STATE_FILE"
   clear_start_failure
-  _stop_cleanup_status=0
   terminate_dnscrypt_process || _stop_cleanup_status=1
-  remove_iptables >/dev/null 2>&1 || _stop_cleanup_status=1
   firewall_rules_absent || _stop_cleanup_status=1
   if ! restore_private_dns; then
     log_msg "$SERVICE_LOG" "Failed to restore the saved Android Private DNS settings."

@@ -21,6 +21,10 @@ arguments=$*
 case "${MOCK_XTABLES_LOCK:-free}" in
   busy*) [ "$xtables_wait" = 1 ] || exit 4 ;;
   stuck) exit 4 ;;
+  stuck-at-removal)
+    case " $arguments " in *" -D "*) : > "$MOCK_FIREWALL_STATE/stuck" ;; esac
+    [ ! -e "$MOCK_FIREWALL_STATE/stuck" ] || exit 4
+    ;;
   stuck-after-*) [ ! -e "$MOCK_FIREWALL_STATE/stuck" ] || exit 4 ;;
 esac
 printf '%s %s\n' "$tool" "$arguments" >> "$MOCK_CALL_LOG"
