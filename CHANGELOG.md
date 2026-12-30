@@ -40,6 +40,8 @@
 - Keep the WebUI responsive while a command runs; every tap used to freeze the page until the command
   finished. Command output also reaches the page unchanged now in managers that pass it through a
   `javascript:` URL, which decodes text such as `%41` and has a size limit.
+- Show the result of the DNS diagnostics on systems that have `nslookup`. Its output contains tabs,
+  which made the answer of the backend invalid JSON, so the page only showed a short error message.
 - Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
 
 ### Releases

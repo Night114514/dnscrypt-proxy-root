@@ -1090,6 +1090,10 @@ test_dns_test_uses_one_bounded_local_and_direct_query() {
     "DNS diagnostic did not return the requested domain" || return 1
   assert_contains "$output" '"latency_ms":' \
     "DNS diagnostic omitted latency" || return 1
+  DNS_TEST_JSON=$output "$HOST_NODE" -e 'JSON.parse(process.env.DNS_TEST_JSON)' 2>/dev/null ||
+    fail "DNS diagnostic is not valid JSON: $output" || return 1
+  assert_contains "$output" '"direct":"Server:  9.9.9.9|Address: 9.9.9.9:53"' \
+    "DNS diagnostic lost the answer of the named destination" || return 1
   assert_eq 1 "$(grep -c '^daemon-resolve-config ' "$MOCK_CALL_LOG")" \
     "DNS diagnostic ran the local resolver more than once" || return 1
   assert_eq 1 "$(grep -c '^su 3003 -c ' "$MOCK_CALL_LOG")" \

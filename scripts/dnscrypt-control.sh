@@ -55,6 +55,12 @@ shell_quote_json() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r//g' | tr '\n' ' '
 }
 
+# The same for the output of a command, with "|" between its lines. JSON allows
+# no control characters, and nslookup aligns its output with tabs.
+output_quote_json() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|' | tr '[:cntrl:]' ' '
+}
+
 # Keep only the 5 most recent config backups so they cannot grow unbounded.
 prune_config_backups() {
   # Both glob families must be passed to a single ls invocation. Iterating over
@@ -2566,8 +2572,8 @@ dns_test() {
   else
     _direct="N/A"
   fi
-  _result_escaped=$(printf '%s' "$_result" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|')
-  _direct_escaped=$(printf '%s' "$_direct" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|')
+  _result_escaped=$(output_quote_json "$_result")
+  _direct_escaped=$(output_quote_json "$_direct")
   printf '{"domain":"%s","result":"%s","direct":"%s","comparison_scope":"%s","latency_ms":%d,"server":"127.0.0.1:%d"}\n' \
     "$_domain" "$_result_escaped" "$_direct_escaped" "$_comparison_scope" "$_latency" "$PORT"
 }
