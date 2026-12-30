@@ -42,6 +42,7 @@
   `javascript:` URL, which decodes text such as `%41` and has a size limit.
 - Show the result of the DNS diagnostics on systems that have `nslookup`. Its output contains tabs,
   which made the answer of the backend invalid JSON, so the page only showed a short error message.
+- List the service log once. The Logs page repeated it as `dnscrypt-proxy.log`.
 - Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
 
 ### Releases

@@ -2522,13 +2522,6 @@ show_logs() {
   tail -n "$lines" "$UPDATE_LOG" 2>/dev/null || true
   echo "===== control.log ====="
   tail -n "$lines" "$CONTROL_LOG" 2>/dev/null || true
-  echo "===== dnscrypt-proxy.log ====="
-  _proxy_log=$(proxy_log_path)
-  if log_file_is_safe_for_read "$_proxy_log"; then
-    tail -n "$lines" "$_proxy_log" 2>/dev/null || true
-  elif [ -e "$_proxy_log" ] || [ -L "$_proxy_log" ]; then
-    echo "Log path is unsafe or exceeds the 16 MiB read limit."
-  fi
 }
 
 dns_test() {

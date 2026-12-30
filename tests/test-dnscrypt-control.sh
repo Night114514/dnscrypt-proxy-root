@@ -2112,9 +2112,12 @@ test_log_readers_reject_symlinks_and_unbounded_paths() {
   printf '%s\n' 'root-log-secret-value' > "$secret_file"
   ln -s "$secret_file" "$MODULE_DIR/data/query-link.log"
 
+  echo 'line of the service log' >> "$MODULE_DIR/logs/service.log"
   output=$(run_control logs 999999999 2>&1)
   status=$?
   assert_eq 0 "$status" "logs command failed while refusing a symlink: $output" || return 1
+  assert_eq 1 "$(printf '%s\n' "$output" | grep -c 'line of the service log')" \
+    "the service log was not listed exactly once" || return 1
   case "$output" in
     *root-log-secret-value*) fail "logs followed an attacker-controlled symlink"; return 1 ;;
   esac
