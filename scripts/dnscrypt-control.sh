@@ -1979,6 +1979,16 @@ print_status() {
     "$(shell_quote_json "$update_state")" "$(shell_quote_json "$update_msg")" "$(shell_quote_json "$update_time")"
 }
 
+# Decode the payload of a save or import action. "-" stands for stdin, because an
+# argument holds at most 128 KiB.
+decode_payload() {
+  if [ "$1" = - ]; then
+    base64_decode
+  else
+    printf '%s' "$1" | base64_decode
+  fi
+}
+
 save_config_b64() {
   payload="${2:-}"
   [ -n "$payload" ] || {
@@ -1990,7 +2000,7 @@ save_config_b64() {
     return 1
   }
   tmp="$RUN_DIR/dnscrypt-proxy.toml.$$.new"
-  printf '%s' "$payload" | base64_decode > "$tmp" 2>/dev/null || {
+  decode_payload "$payload" > "$tmp" 2>/dev/null || {
     echo "Failed to decode base64 config."
     rm -f "$tmp"
     return 1
@@ -3086,8 +3096,9 @@ export_config() {
   if [ -f "$CONFIG_DIR/subscriptions.json" ]; then
     _subs_b64=$(base64_encode_file "$CONFIG_DIR/subscriptions.json") || return 1
   fi
-  printf '{"version":2,"config":"%s","blocked_names":"%s","allowed_names":"%s","blocked_ips":"%s","allowed_ips":"%s","subscriptions":"%s"}\n' \
-    "$_config_b64" "$_blocked_names_b64" "$_allowed_names_b64" "$_blocked_ips_b64" "$_allowed_ips_b64" "$_subs_b64"
+  # Not printf: it is no builtin in Android's shell, so a large list does not fit
+  # into its arguments.
+  echo "{\"version\":2,\"config\":\"$_config_b64\",\"blocked_names\":\"$_blocked_names_b64\",\"allowed_names\":\"$_allowed_names_b64\",\"blocked_ips\":\"$_blocked_ips_b64\",\"allowed_ips\":\"$_allowed_ips_b64\",\"subscriptions\":\"$_subs_b64\"}"
 }
 
 import_backup_at_is_trusted() {
@@ -3274,7 +3285,7 @@ import_config_b64() {
       echo "Failed to create a private import workspace."
       return 1
     }
-  if ! printf '%s' "$_data_b64" | base64_decode > "$_import_dir/import.json" 2>/dev/null \
+  if ! decode_payload "$_data_b64" > "$_import_dir/import.json" 2>/dev/null \
     || [ ! -s "$_import_dir/import.json" ]; then
     rm -rf "$_import_dir"
     echo "Failed to decode import data."
@@ -3300,10 +3311,11 @@ import_config_b64() {
     _import_file_and_limit=${_import_field_spec#*:}
     _import_name=${_import_file_and_limit%%:*}
     _import_limit=${_import_file_and_limit#*:}
-    _encoded=$(sed -n \
-      "s/^.*\"$_import_field\":\"\([A-Za-z0-9+/=]*\)\".*$/\1/p" \
-      "$_import_dir/import.json")
-    if ! printf '%s' "$_encoded" | base64_decode > "$_import_dir/$_import_name" 2>/dev/null; then
+    # Not sed: on Android it needs hours to copy a large field out of the line.
+    if ! awk -F'"' -v key="$_import_field" \
+        '{ for (i = 4; i < NF; i += 4) if ($i == key) print $(i + 2) }' \
+        "$_import_dir/import.json" > "$_import_dir/field.b64" \
+      || ! base64_decode < "$_import_dir/field.b64" > "$_import_dir/$_import_name" 2>/dev/null; then
       rm -rf "$_import_dir"
       echo "Failed to decode import field: $_import_field"
       return 1
@@ -3601,7 +3613,7 @@ save_subscriptions_b64() {
     return 1
   }
   _tmp_subscriptions="$RUN_DIR/subscriptions.$$.json"
-  if ! printf '%s' "$_data_b64" | base64_decode > "$_tmp_subscriptions" 2>/dev/null; then
+  if ! decode_payload "$_data_b64" > "$_tmp_subscriptions" 2>/dev/null; then
     rm -f "$_tmp_subscriptions"
     echo "Failed to decode subscriptions."
     return 1
@@ -3687,7 +3699,7 @@ save_list_b64() {
     fi
   fi
   _list_tmp="$RUN_DIR/list.$$.new"
-  if ! printf '%s' "$_list_payload" | base64_decode > "$_list_tmp" 2>/dev/null; then
+  if ! decode_payload "$_list_payload" > "$_list_tmp" 2>/dev/null; then
     rm -f "$_list_tmp"
     echo "Failed to decode list data."
     return 1

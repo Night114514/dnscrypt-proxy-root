@@ -203,8 +203,16 @@
 
   function control(action, args = []) {
     validateControlArguments(action, args);
-    const command = ['sh', shellQuote(controlScript), shellQuote(action), ...args.map(shellQuote)].join(' ');
-    return execCommand(command);
+    const words = [controlScript, action, ...args];
+    let input = '';
+    if (action.endsWith('-b64')) {
+      // An argument holds at most 128 KiB, so the payload goes through stdin. If the
+      // backend refuses before it reads that, only its own message matters.
+      const payload = action === 'save-list-b64' ? 3 : 2;
+      input = `echo ${shellQuote(words[payload])} 2>/dev/null | `;
+      words[payload] = '-';
+    }
+    return execCommand(`${input}sh ${words.map(shellQuote).join(' ')}`);
   }
 
   function bytesToBase64(bytes) {

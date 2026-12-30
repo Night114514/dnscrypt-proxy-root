@@ -55,9 +55,10 @@ function liveCallbacks(host) {
   return Object.keys(host).filter((name) => name.startsWith('dpr_exec_'));
 }
 
-// Runs the bridge's commands in a real shell, with stubSource as the control script,
-// and reports the output like BakaSU and APatch do: line by line, each line inside a
-// "javascript:" URL. Such a URL decodes %XX and is ignored above 2 MiB.
+// Runs the bridge's commands in a real shell, with stubSource as the control script.
+// The shell reads them from its stdin and does not get SIGPIPE, like the child process
+// of an Android app. The output is reported like BakaSU and APatch do: line by line, each
+// line inside a "javascript:" URL. Such a URL decodes %XX and is ignored above 2 MiB.
 function loadSpawnBridge(stubSource) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dpr-bridge-'));
   const stub = path.join(directory, 'control.sh');
@@ -71,8 +72,8 @@ function loadSpawnBridge(stubSource) {
     runtime.mostRunning = Math.max(runtime.mostRunning, runtime.running);
     const words = [command, ...JSON.parse(args)].join(' ');
     JSON.parse(options);
-    const child = childProcess.spawn('sh', ['-c', words.replace(/\/data\/adb\/modules\/[^']+/, stub)],
-      {stdio: ['ignore', 'pipe', 'ignore']});
+    const child = childProcess.spawn('sh', {stdio: ['pipe', 'pipe', 'ignore']});
+    child.stdin.end(`trap '' PIPE; ${words.replace(/\/data\/adb\/modules\/[^']+/, stub)}\n`);
     const chunks = [];
     child.stdout.on('data', (chunk) => chunks.push(chunk));
     child.on('close', (code) => {
@@ -106,6 +107,17 @@ async function testSpawn() {
   assert.ok(list.length > 3 * 1024 * 1024 && list.endsWith('host211999.ads.example\n'),
     'a list of more than 2 MiB did not reach the page');
   large.close();
+
+  const saving = loadSpawnBridge('[ "$1 $2 $4" = "save-list-b64 blocked-names apply" ] && base64 -d\n');
+  assert.ok(await saving.bridge.saveList('blocked-names', list, true) === list,
+    'a list that is too large for one argument did not reach the backend unchanged');
+  assert.equal(await saving.bridge.saveList('blocked-names', '', true), '', 'an empty list did not reach the backend');
+  saving.close();
+
+  const refusing = loadSpawnBridge('echo refused; exit 1\n');
+  await assert.rejects(refusing.bridge.saveList('blocked-names', list), {message: 'refused'},
+    'a refused save shows more than its reason');
+  refusing.close();
 
   const failing = loadSpawnBridge('echo "out: $1"; echo "err: $1" >&2; exit 3\n');
   await assert.rejects(failing.bridge.control('start'), /err: start/, 'a failed spawn lost its diagnostics');
@@ -293,9 +305,9 @@ async function main() {
 
   const unicodeList = '例子.invalid\nδοκιμή.example\n';
   await controlRuntime.bridge.saveList('blocked-names', unicodeList, true);
-  assert.match(controlCommand, /'save-list-b64' 'blocked-names'/,
+  assert.match(controlCommand, /'save-list-b64' 'blocked-names' '-' 'apply'/,
     'managed list save does not use the validated backend action');
-  assert.match(controlCommand, new RegExp(`'${controlRuntime.bridge.encodeText(unicodeList)}' 'apply'`),
+  assert.ok(controlCommand.includes(`echo '${controlRuntime.bridge.encodeText(unicodeList)}' 2>/dev/null | sh `),
     'save-and-apply did not send the exact UTF-8 list generation');
   assert.equal(controlRuntime.bridge.decodeText(controlRuntime.bridge.encodeText(unicodeList)), unicodeList,
     'UTF-8 bridge codec did not round-trip managed list content');

@@ -468,6 +468,40 @@ test_busybox_base64_fallback_and_empty_import() {
     "encode did not exercise the BusyBox fallback"
 }
 
+test_large_lists_can_be_saved_exported_and_imported() {
+  # An argument holds at most 128 KiB, also that of printf, which is no builtin in
+  # Android's shell.
+  sed 's/\r$//' "$MOCK_SOURCE_DIR/dnscrypt-control-daemon" > "$MODULE_DIR/bin/dnscrypt-proxy"
+  chmod 0755 "$MODULE_DIR/bin/dnscrypt-proxy"
+  large_list="$CURRENT_CASE_DIR/large-list.txt"
+  backup="$CURRENT_CASE_DIR/backup.json"
+  awk 'BEGIN { for (i = 0; i < 20000; i++) printf "host%d.ads.example\n", i }' > "$large_list"
+  output=$(host_b64_file "$large_list" | run_control save-list-b64 blocked-names - 2>&1)
+  status=$?
+  assert_eq 0 "$status" "a large list was not saved: $output" || return 1
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "a large list was changed while saving it" || return 1
+
+  run_control export-config > "$backup" 2> "$CURRENT_CASE_DIR/export.log"
+  status=$?
+  assert_eq 0 "$status" \
+    "a large list was not exported: $(head -c 300 "$CURRENT_CASE_DIR/export.log")" || return 1
+  printf 'other.example\n' > "$MODULE_DIR/config/blocked-names.txt"
+  output=$(host_b64_file "$backup" | run_control import-config-b64 - 2>&1)
+  status=$?
+  assert_eq 0 "$status" "a backup with a large list was not imported: $output" || return 1
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "the backup did not bring back the large list" || return 1
+
+  for payload_action in save-config-b64 import-config-b64 save-subscriptions-b64; do
+    output=$(run_control "$payload_action" - 2>&1 < /dev/null)
+    status=$?
+    [ "$status" -ne 0 ] || fail "$payload_action accepted an empty payload" || return 1
+  done
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "an empty payload changed the large list"
+}
+
 test_save_list_b64_is_exact_atomic_and_fail_closed() {
   target="$MODULE_DIR/config/allowed-names.txt"
   printf 'old-value\n' > "$target"
@@ -4354,6 +4388,7 @@ run_case 'backup pruning combines both filename families' test_backup_pruning_co
 run_case 'resolver whitespace is normalized and empty elements rejected' test_resolver_whitespace_and_empty_elements
 run_case 'BusyBox base64 fallback imports empty lists exactly' test_busybox_base64_fallback_and_empty_import
 run_case 'save-list-b64 is exact, atomic, and fail-closed' test_save_list_b64_is_exact_atomic_and_fail_closed
+run_case 'large lists can be saved, exported and imported' test_large_lists_can_be_saved_exported_and_imported
 run_case 'get-list reads the canonical validated list only' test_get_list_reads_only_the_canonical_validated_target
 run_case 'subscription JSON schema is strict and multiline-portable' test_subscription_schema_is_strict_and_multiline_portable
 run_case 'imports validate and transact one complete generation' test_import_schema_generation_validation_and_failure_rollback

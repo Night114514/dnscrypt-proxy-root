@@ -20,6 +20,10 @@
   without **Save** first it ignored what was typed and still reported success. It now saves them
   itself, and the result stays below the button instead of disappearing after a few seconds. If the
   service cannot restart with the new list, `control.log` says why.
+- Save, export, and restore large lists. A list of more than about 95 KB could not be saved in the
+  WebUI, exported, or restored, because Linux allows only 128 KiB in one argument. A subscription
+  easily makes a list that large. Restoring one would also have taken Android's `sed` hours. This now
+  works for lists of up to about 8 MB.
 - Restore Android Private DNS when the device reboots right after the module is disabled or
   uninstalled. A script in `/data/adb/service.d`, present only while `strict` keeps Private DNS off,
   now does this after boot. Such an uninstall no longer leaves the runtime directory and its query
