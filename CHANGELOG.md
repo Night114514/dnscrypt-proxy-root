@@ -15,6 +15,8 @@
   uninstalled. A script in `/data/adb/service.d`, present only while `strict` keeps Private DNS off,
   now does this after boot. Such an uninstall no longer leaves the runtime directory and its query
   logs behind either.
+- Stop setting `route_localnet=1` in `strict`. Redirecting the device's own DNS queries does not need
+  it, and it let other machines on the same network reach services that listen on `127.0.0.1` only.
 
 ## v1.0.0 (2026-10-01)
 

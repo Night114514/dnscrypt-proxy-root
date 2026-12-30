@@ -310,47 +310,6 @@ ensure_config() {
   runtime_config_inputs_are_trusted
 }
 
-save_route_localnet_state() {
-  _route_state_file="$RUN_DIR/route-localnet.state"
-  _route_boot_id=$(cat "$PROC_SYS_ROOT/kernel/random/boot_id" 2>/dev/null || true)
-  [ -n "$_route_boot_id" ] || return 1
-  case "$(cat "$_route_state_file" 2>/dev/null || true)" in
-    "$_route_boot_id":0|"$_route_boot_id":1) return 0 ;;
-  esac
-  _route_original=$(cat "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null || true)
-  case "$_route_original" in
-    0|1) ;;
-    *) return 1 ;;
-  esac
-  _route_tmp="$_route_state_file.$$.tmp"
-  printf '%s:%s\n' "$_route_boot_id" "$_route_original" > "$_route_tmp" || {
-    rm -f "$_route_tmp"
-    return 1
-  }
-  chmod 0600 "$_route_tmp" 2>/dev/null || true
-  mv -f "$_route_tmp" "$_route_state_file" || {
-    rm -f "$_route_tmp"
-    return 1
-  }
-}
-
-restore_route_localnet_state() {
-  _route_state_file="$RUN_DIR/route-localnet.state"
-  [ -f "$_route_state_file" ] || return 0
-  _route_boot_id=$(cat "$PROC_SYS_ROOT/kernel/random/boot_id" 2>/dev/null || true)
-  [ -n "$_route_boot_id" ] || return 1
-  _route_state=$(cat "$_route_state_file" 2>/dev/null || true)
-  case "$_route_state" in
-    "$_route_boot_id":0) _route_restore=0 ;;
-    "$_route_boot_id":1) _route_restore=1 ;;
-    *) rm -f "$_route_state_file"; return 0 ;;
-  esac
-  sysctl -w "net.ipv4.conf.all.route_localnet=$_route_restore" 2>/dev/null \
-    || echo "$_route_restore" > "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null \
-    || return 1
-  rm -f "$_route_state_file"
-}
-
 boot_marker_state() {
   _boot_marker_file="$1"
   if [ ! -e "$_boot_marker_file" ] && [ ! -L "$_boot_marker_file" ]; then
@@ -734,20 +693,6 @@ apply_iptables() {
     return 1
   fi
   load_firewall_token || return 1
-  # route_localnet must be enabled so the kernel does not drop packets DNAT'd to
-  # 127.0.0.1 from the OUTPUT chain.
-  if ! save_route_localnet_state; then
-    log_msg "$CONTROL_LOG" "Unable to preserve route_localnet; DNS redirection was not installed."
-    remove_iptables >/dev/null 2>&1 || true
-    return 1
-  fi
-  sysctl -w net.ipv4.conf.all.route_localnet=1 2>/dev/null \
-    || echo 1 > "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null || {
-      log_msg "$CONTROL_LOG" "Unable to enable route_localnet; DNS redirection was not installed."
-      restore_route_localnet_state
-      return 1
-    }
-
   firewall_owned_chains_exact "$FIREWALL_TOKEN" || {
     log_msg "$CONTROL_LOG" "The token-bound firewall generation changed before attachment; strict policy was refused."
     return 1
@@ -792,8 +737,7 @@ firewall_rules_present() {
   has_cmd iptables && has_cmd ip6tables || return 1
   [ "$(firewall_marker_state)" = valid ] \
     && load_firewall_token \
-    && firewall_owned_policy_exact "$FIREWALL_TOKEN" \
-    && [ "$(cat "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null)" = "1" ]
+    && firewall_owned_policy_exact "$FIREWALL_TOKEN"
 }
 
 firewall_rules_absent() {
@@ -907,8 +851,6 @@ remove_iptables() {
       ;;
     invalid) _remove_status=1 ;;
   esac
-  # Restore the value that existed before this module changed it in this boot.
-  restore_route_localnet_state || _remove_status=1
   log_msg "$CONTROL_LOG" "Removed DNS redirection rules."
   return "$_remove_status"
 }
@@ -1739,7 +1681,7 @@ stop_service() {
     return 1
   fi
   if [ "$_stop_cleanup_status" -ne 0 ]; then
-    log_msg "$SERVICE_LOG" "dnscrypt-proxy stop left incomplete process, firewall, or route_localnet cleanup."
+    log_msg "$SERVICE_LOG" "dnscrypt-proxy stop left incomplete process or firewall cleanup."
     echo "dnscrypt-proxy stop cleanup was incomplete."
     return 1
   fi

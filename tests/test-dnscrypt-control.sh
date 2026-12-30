@@ -3569,7 +3569,7 @@ private_dns_setting() {
   printf '%s %s\n' "$(cat "$MOCK_PRIVATE_DNS_MODE_FILE")" "$(cat "$MOCK_PRIVATE_DNS_SPECIFIER_FILE")"
 }
 
-setup_strict_private_dns_fixture() {
+setup_live_strict_fixture() {
   private_dns_guard="$DNSCRYPT_SERVICE_D_DIR/dnscrypt-proxy-root-private-dns.sh"
   printf '#!/bin/sh\n[ "${1:-}" != sys.boot_completed ] || echo 1\n' > "$TOOL_BIN/getprop"
   chmod 0755 "$TOOL_BIN/getprop"
@@ -3593,7 +3593,7 @@ simulate_reboot() {
 }
 
 test_private_dns_guard_covers_a_quick_reboot_after_disable() {
-  setup_strict_private_dns_fixture || return 1
+  setup_live_strict_fixture || return 1
 
   run_module_script "$private_dns_guard" || fail "the guard failed while the module is enabled" || return 1
   assert_eq 'off dns.example' "$(private_dns_setting)" "the guard interfered with an enabled module" || return 1
@@ -3620,7 +3620,7 @@ test_private_dns_guard_covers_a_quick_reboot_after_disable() {
 }
 
 test_private_dns_guard_is_removed_after_ordinary_restore() {
-  setup_strict_private_dns_fixture || return 1
+  setup_live_strict_fixture || return 1
   output=$(run_control set-dns-mode upstream_only 2>&1)
   status=$?
   assert_eq 0 "$status" "leaving strict failed: $output" || return 1
@@ -3629,7 +3629,7 @@ test_private_dns_guard_is_removed_after_ordinary_restore() {
 }
 
 test_uninstall_at_early_boot_leaves_private_dns_to_the_guard() {
-  setup_strict_private_dns_fixture || return 1
+  setup_live_strict_fixture || return 1
   sed 's/\r$//' "$ROOT_DIR/uninstall.sh" > "$MODULE_DIR/uninstall.sh"
   : > "$MODULE_DIR/remove"
   simulate_reboot
@@ -3648,6 +3648,15 @@ test_uninstall_at_early_boot_leaves_private_dns_to_the_guard() {
   assert_eq 'hostname dns.example' "$(private_dns_setting)" \
     "Private DNS stayed off after uninstalling the module and rebooting" || return 1
   assert_not_exists "$private_dns_guard" "the guard did not remove itself"
+}
+
+test_strict_leaves_route_localnet_off() {
+  setup_live_strict_fixture || return 1
+  # The kernel accepts packets for 127.0.0.0/8 from other devices once this is 1.
+  assert_eq 0 "$(cat "$DNSCRYPT_PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet")" \
+    "strict exposed loopback-only services to the local network" || return 1
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"service_state":"healthy"' "strict is not healthy without route_localnet: $output"
 }
 
 test_watchdog_uses_capped_backoff_and_resets() {
@@ -4148,6 +4157,7 @@ run_case 'Private DNS rollback state validation is fail-closed' test_private_dns
 run_case 'Private DNS guard covers a quick reboot after disable' test_private_dns_guard_covers_a_quick_reboot_after_disable
 run_case 'Private DNS guard is removed after an ordinary restore' test_private_dns_guard_is_removed_after_ordinary_restore
 run_case 'uninstall at early boot leaves Private DNS to the guard' test_uninstall_at_early_boot_leaves_private_dns_to_the_guard
+run_case 'strict leaves route_localnet off' test_strict_leaves_route_localnet_off
 run_case 'watchdog retry backoff is capped and reset by recovery or control' test_watchdog_uses_capped_backoff_and_resets
 run_case 'WebUI assets and Android portability source invariants' test_webui_relative_assets_and_android_source_invariants
 

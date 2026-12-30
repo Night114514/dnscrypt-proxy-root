@@ -45,9 +45,8 @@ fi
 if [ "$STOP_STATUS" -eq 0 ]; then
   rm -rf "$MODDIR/tmp" "$MODDIR/run"
 else
-  # Keep run/control.lock and route-localnet.state intact on incomplete cleanup.
-  # Unlinking a contended lock would permit a second operation on a new inode;
-  # deleting route state would also make a later restoration impossible.
+  # Keep run/control.lock intact on incomplete cleanup. Unlinking a contended
+  # lock would permit a second operation on a new inode.
   rm -rf "$MODDIR/tmp"
   log_msg "$SERVICE_LOG" "Uninstall cleanup is incomplete; runtime lock/state files were retained for the module manager removal step."
 fi
