@@ -1008,6 +1008,27 @@ test_subscription_formats_become_blocking_rules() {
   assert_contains "$output" 'unsupported lines skipped' 'skipped lines are not reported'
 }
 
+test_subscription_exceptions_and_priorities() {
+  printf '%s\n' '[{"url":"https://lists.example/exceptions.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  # An ordinary exception does not release an important rule. "badfilter" disables
+  # one Adblock rule, not the hosts entry for the same name. No blocklist rule can
+  # release a name below a blocked one, so that exception counts as skipped.
+  printf '%s\n' \
+    '||forced.example^' '||forced.example^$important' '@@||forced.example^' \
+    '||released.example^$important' '@@||released.example^$important' \
+    '||kept.example^' '||kept.example^$badfilter' '0.0.0.0 kept.example' \
+    '||parent.example^' '@@||child.parent.example^' > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  assert_eq 0 "$?" "a subscription with exceptions was not applied: $output" || return 1
+  assert_eq "$(printf '%s\n' forced.example kept.example parent.example)" \
+    "$(managed_subscription_rules)" 'exceptions released the wrong names' || return 1
+  assert_contains "$output" 'Subscription 1: 3 rules, 0 duplicates, 1 unsupported lines skipped.' \
+    'the exception below a blocked name is not reported'
+}
+
 test_subscription_without_usable_rules_is_rejected() {
   printf '%s\n' 'manual.example' > "$MODULE_DIR/config/blocked-names.txt"
   cp "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/old-list"
@@ -4336,6 +4357,7 @@ run_case 'save-and-apply restarts or restores the working list' test_save_list_a
 run_case 'query stats follow the official TSV fields and emit valid JSON' test_query_stats_matches_official_tsv_contract
 run_case 'subscription section replacement and failed-download rollback' test_subscription_section_replacement_and_failure_rollback
 run_case 'subscription formats become blocking rules' test_subscription_formats_become_blocking_rules
+run_case 'subscription exceptions follow Adblock priorities' test_subscription_exceptions_and_priorities
 run_case 'subscription without usable rules is rejected' test_subscription_without_usable_rules_is_rejected
 run_case 'custom and disabled nx_log paths are honored' test_dynamic_nx_log_path_and_disabled_nx_log
 run_case 'DNS diagnostics use one bounded local and direct query' test_dns_test_uses_one_bounded_local_and_direct_query

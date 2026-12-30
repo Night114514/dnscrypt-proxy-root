@@ -3800,20 +3800,21 @@ normalize_subscription_list() {
       sub(/\^?\|?$/, "", rule)
       return rule ~ /^[a-z][a-z0-9-]+$/ ? rule : domain(rule)
     }
-    function exempted(name,   at) {
-      if (name in disabled) return 1
+    # Is there an exception for the name or a parent of it? An important rule
+    # yields to important exceptions only.
+    function exempted(name, important,   at) {
       while (exceptions) {
-        if (name in allowed) return 1
+        if ((name in allowed) && allowed[name] >= important) return 1
         at = index(name, ".")
         if (!at) return 0
         name = substr(name, at + 1)
       }
       return 0
     }
-    function emit(rule) {
+    function emit(rule, important) {
       if (rule in seen) { duplicates++; return }
+      if (exempted(rule, important)) return
       seen[rule] = 1
-      if (exempted(rule)) return
       print rule
       rules++
     }
@@ -3827,7 +3828,8 @@ normalize_subscription_list() {
       if (line ~ /^@@\|\|/) {
         name = adblock_domain(substr(line, 3))
         if (name != "" && (modifiers == "" || modifiers == "important")) {
-          allowed[name] = 1; exceptions = 1
+          if (!allowed[name]) allowed[name] = (modifiers == "important")
+          exceptions = 1
         }
       } else if (line ~ /^\|\|.*\$badfilter$/) {
         name = adblock_domain(line)
@@ -3842,7 +3844,8 @@ normalize_subscription_list() {
     }
     line ~ /^\|\|/ {
       name = adblock_domain(line)
-      if (name != "" && (modifiers == "" || modifiers == "important")) emit(name)
+      if (modifiers == "" && (name in disabled)) next
+      if (name != "" && (modifiers == "" || modifiers == "important")) emit(name, modifiers == "important")
       else if (modifiers != "badfilter") unsupported++
       next
     }
@@ -3869,7 +3872,16 @@ normalize_subscription_list() {
           && line ~ /^([a-z0-9_.*?-]|\[\^?[a-z0-9_-]+\])+$/) emit(line)
       else unsupported++
     }
-    END { print rules + 0, duplicates + 0, unsupported + 0 > counts }
+    END {
+      # The blocklist cannot release a name while it blocks a parent of it.
+      for (name in allowed) {
+        while (at = index(name, ".")) {
+          name = substr(name, at + 1)
+          if (name in seen) { unsupported++; break }
+        }
+      }
+      print rules + 0, duplicates + 0, unsupported + 0 > counts
+    }
   ' pass=1 "$1" pass=2 "$1"
 }
 
