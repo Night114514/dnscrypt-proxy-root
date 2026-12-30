@@ -260,7 +260,7 @@ Useful repository checks:
 ```sh
 node webui/build.mjs --check
 node tests/test-webui-bridge.js
-node tests/test-v100-release.js
+node tests/test-release.js
 env DNSCRYPT_UPDATE_INTERVAL_SECONDS=0 TEST_SHELL_KIND=dash dash tests/test-update-dnscrypt.sh
 env TEST_SHELL_KIND=dash dash tests/test-dnscrypt-control.sh
 env DNSCRYPT_UPDATE_INTERVAL_SECONDS=0 TEST_SHELL_KIND=busybox-ash busybox ash tests/test-update-dnscrypt.sh

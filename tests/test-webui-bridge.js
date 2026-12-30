@@ -150,6 +150,8 @@ async function main() {
     'WebUI does not render the backend health verdict');
   assert.match(appSource, /status\.service_state/,
     'WebUI does not render the backend service state');
+  assert.match(appSource, /status\.module_version/,
+    'WebUI does not render the installed module version');
   assert.match(appSource, /status\.dns_mode/,
     'WebUI does not render the backend DNS integration mode');
   assert.match(appSource, /status\.firewall/,

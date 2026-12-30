@@ -2044,6 +2044,15 @@ installed_version() {
   echo "none"
 }
 
+# The version of this module, not of dnscrypt-proxy.
+module_prop_version() {
+  _module_prop_version=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)
+  case "$_module_prop_version" in
+    ''|*[!A-Za-z0-9._+-]*) return 1 ;;
+  esac
+  printf '%s\n' "$_module_prop_version"
+}
+
 refresh_installed_version_marker() {
   _refresh_version=$(installed_version)
   if [ "$_refresh_version" = none ]; then

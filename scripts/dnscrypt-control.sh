@@ -1889,6 +1889,7 @@ print_status() {
   config_apply=$(config_apply_state 2>/dev/null || true)
   [ -n "$config_apply" ] || config_apply=unavailable
   version=$(installed_version)
+  module_version=$(module_prop_version || true)
   manager=$(manager_name)
   update_state="unknown"
   update_msg=""
@@ -1898,10 +1899,10 @@ print_status() {
     update_msg=$(sed -n 's/^message=//p' "$UPDATE_STATUS_FILE" | head -n 1)
     update_time=$(sed -n 's/^time=//p' "$UPDATE_STATUS_FILE" | head -n 1)
   fi
-  printf '{"running":%s,"healthy":%s,"pid":"%s","uid":"%s","listener":%s,"local_dns":%s,"dns_mode":"%s","service_state":"%s","start_failure":"%s","firewall":"%s","upstream":"%s","config_apply_state":"%s","version":"%s","manager":"%s","config":"%s","update_state":"%s","update_message":"%s","update_time":"%s"}\n' \
+  printf '{"running":%s,"healthy":%s,"pid":"%s","uid":"%s","listener":%s,"local_dns":%s,"dns_mode":"%s","service_state":"%s","start_failure":"%s","firewall":"%s","upstream":"%s","config_apply_state":"%s","version":"%s","module_version":"%s","manager":"%s","config":"%s","update_state":"%s","update_message":"%s","update_time":"%s"}\n' \
     "$running" "$healthy" "$(shell_quote_json "$pid")" "$(shell_quote_json "$uid")" "$listener" "$local_dns" \
     "$(shell_quote_json "$dns_mode")" "$(shell_quote_json "$state")" "$(shell_quote_json "$start_failure")" "$(shell_quote_json "$firewall")" "$(shell_quote_json "$upstream")" \
-    "$(shell_quote_json "$config_apply")" "$(shell_quote_json "$version")" "$(shell_quote_json "$manager")" "$(shell_quote_json "$CONFIG_FILE")" \
+    "$(shell_quote_json "$config_apply")" "$(shell_quote_json "$version")" "$module_version" "$(shell_quote_json "$manager")" "$(shell_quote_json "$CONFIG_FILE")" \
     "$(shell_quote_json "$update_state")" "$(shell_quote_json "$update_msg")" "$(shell_quote_json "$update_time")"
 }
 

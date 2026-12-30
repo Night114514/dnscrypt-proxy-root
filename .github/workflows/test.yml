@@ -12,7 +12,7 @@ permissions:
 jobs:
   updater-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +24,16 @@ jobs:
 
       - name: Install shell test tools
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes busybox-static shellcheck util-linux mksh
+          # An Ubuntu mirror that is briefly unreachable must not stop a release.
+          for pause in 15 30 60 0; do
+            if sudo apt-get update \
+              && sudo apt-get install --no-install-recommends --yes busybox-static shellcheck util-linux mksh; then
+              exit 0
+            fi
+            echo "Installing the test tools failed; trying again in $pause seconds." >&2
+            sleep "$pause"
+          done
+          exit 1
 
       - name: Check shell syntax
         shell: bash
@@ -140,8 +148,8 @@ jobs:
       - name: Run WebUI bridge tests
         run: node tests/test-webui-bridge.js
 
-      - name: Run v1.0.0 release contract
-        run: node tests/test-v100-release.js
+      - name: Run release contract
+        run: node tests/test-release.js
 
       - name: Verify generated WebUI is reproducible
         run: node webui/build.mjs --check

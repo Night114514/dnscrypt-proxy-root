@@ -1773,6 +1773,18 @@ test_runtime_private_umask_fresh_files() {
   assert_protocol_resolver_count 175
 }
 
+test_status_reports_the_module_version() {
+  printf '%s\n' id=dnscrypt-proxy-root version=v9.8.7 versionCode=1 > "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":"v9.8.7"' 'status omits the module.prop version' || return 1
+  printf '%s\n' 'version=v1"<b>' > "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":""' 'status exposes a malformed version' || return 1
+  rm -f "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":""' 'status fails without module.prop'
+}
+
 test_runtime_private_normalization_trusted_files() {
   for private_file in logs/service.log logs/control.log logs/update.log \
     run/dnscrypt-proxy.pid run/control.lock run/runtime-tree.lock run/update.lock \
@@ -4191,6 +4203,7 @@ run_case 'protocol status count writer refuses an unsafe temporary file' test_pr
 run_case 'protocol status rejects symlinked service logs' test_protocol_status_rejects_unsafe_service_log
 run_case 'runtime repairs private control files under permissive inherited umask' test_runtime_private_umask_repairs_existing_service_log
 run_case 'runtime private umask protects fresh boot files' test_runtime_private_umask_fresh_files
+run_case 'status reports the module version from module.prop' test_status_reports_the_module_version
 run_case 'runtime private normalization preserves trusted file contents' test_runtime_private_normalization_trusted_files
 run_case 'runtime private normalization rejects untrusted file identities' test_runtime_private_normalization_rejects_untrusted_paths
 run_case 'runtime private normalization rejects untrusted parent directories' test_runtime_private_normalization_rejects_parent

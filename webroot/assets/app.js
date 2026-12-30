@@ -224,7 +224,8 @@
     byId('detailFailure').textContent = dynamicValue(status.start_failure || 'none');
     byId('detailConfig').textContent = status.config || '—';
     byId('installedVersion').textContent = status.version || '—';
-    byId('sidebarVersion').textContent = `v1.0.0 · ${status.version || 'daemon —'}`;
+    byId('sidebarVersion').textContent = `${status.module_version || 'module —'} · ${status.version || 'daemon —'}`;
+    byId('aboutVersion').textContent = status.module_version || '—';
     byId('updateSummary').textContent = [status.update_state, status.update_message, status.update_time].filter(Boolean).join(' · ') || '—';
     documentObject.querySelectorAll('[data-dns-mode]').forEach((button) => button.classList.toggle('active', button.dataset.dnsMode === status.dns_mode));
   }
@@ -477,7 +478,8 @@
       const blob = new windowObject.Blob([manifest], {type: 'application/json'});
       const link = documentObject.createElement('a');
       link.href = windowObject.URL.createObjectURL(blob);
-      link.download = `dnscrypt-proxy-root-v1.0.0-${new Date().toISOString().slice(0, 10)}.json`;
+      const moduleVersion = (latestStatus && latestStatus.module_version) || 'backup';
+      link.download = `dnscrypt-proxy-root-${moduleVersion}-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       windowObject.setTimeout(() => windowObject.URL.revokeObjectURL(link.href), 1000);
       byId('backupResult').textContent = `Exported generation schema v${parsed.version}.`;

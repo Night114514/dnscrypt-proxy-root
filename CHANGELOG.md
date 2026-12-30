@@ -21,6 +21,14 @@
   `iptables` call no longer counts as "no rules": stopping used to report success, leave the redirect
   rules behind, and cut off DNS. If the firewall cannot be used, the service now keeps running and
   says so, and an interrupted cleanup can be completed by stopping again.
+- Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
+
+### Releases
+
+- Keep automatic releases working after the first one. The release check only accepted v1.0.0, so
+  every test run after the next release would have failed; it now reads the version from
+  `module.prop`. Entries listed as unreleased move to the new version, and an Ubuntu mirror that is
+  briefly unreachable no longer stops a release.
 
 ## v1.0.0 (2026-10-01)
 
