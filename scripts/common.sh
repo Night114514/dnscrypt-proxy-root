@@ -2145,6 +2145,15 @@ is_dnscrypt_pid() {
   kill -0 "$_candidate_pid" >/dev/null 2>&1
 }
 
+# Sets _process_args to the arguments of a process, joined without separators:
+# read skips the NUL bytes between them, so confirm a match with an exact check.
+# Uses no tools, because its callers look at every process. A phone runs over a
+# thousand, and starting tools for each one delayed the service by minutes.
+read_process_args() {
+  _process_args=
+  { [ -r "$1" ] && IFS= read -r _process_args < "$1"; } 2>/dev/null
+}
+
 # Resolve the running dnscrypt-proxy PID. Fall back to an exact argv[0] scan
 # because pgrep is not guaranteed on toybox-only Android shells.
 dnscrypt_pid() {
@@ -2156,10 +2165,9 @@ dnscrypt_pid() {
     fi
   fi
   for _cmdline in "$PROC_ROOT"/[0-9]*/cmdline; do
-    [ -r "$_cmdline" ] || continue
-    _argv0=$(tr '\0' '\n' < "$_cmdline" 2>/dev/null | head -n 1)
-    case "$_argv0" in
-      "$RUNTIME_BIN")
+    read_process_args "$_cmdline"
+    case "$_process_args" in
+      "$RUNTIME_BIN"*)
         _proc_dir=${_cmdline%/cmdline}
         _pid=${_proc_dir##*/}
         if is_dnscrypt_pid "$_pid"; then
@@ -2326,7 +2334,8 @@ watchdog_pid() {
   # Recover an untracked watchdog left by an interrupted service.sh PID-file
   # write. Exact argv validation prevents matching unrelated shell scripts.
   for _watchdog_cmdline in "$PROC_ROOT"/[0-9]*/cmdline; do
-    [ -r "$_watchdog_cmdline" ] || continue
+    read_process_args "$_watchdog_cmdline"
+    case "$_process_args" in *"sh$WATCHDOG_SCRIPT"*) ;; *) continue ;; esac
     _watchdog_proc_dir=${_watchdog_cmdline%/cmdline}
     _watchdog_pid=${_watchdog_proc_dir##*/}
     if is_watchdog_pid "$_watchdog_pid"; then

@@ -2678,6 +2678,41 @@ test_config_root_open_paths_are_restricted_before_check() {
   fi
 }
 
+# How many processes the command starts, counted by the kernel.
+processes_started_by() {
+  _started_before=$(awk '/^processes / { print $2 }' /proc/stat)
+  "$@" >/dev/null 2>&1
+  echo $(($(awk '/^processes / { print $2 }' /proc/stat) - _started_before))
+}
+
+test_process_lookup_cost_is_independent_of_other_processes() {
+  status_cost=$(processes_started_by run_control status)
+  watchdog_cost=$(processes_started_by run_common_probe watchdog_pid)
+
+  # A phone runs over a thousand processes, and neither PID file exists while the
+  # service starts after a reboot.
+  set --
+  other_pid=9000001
+  while [ "$other_pid" -le 9000400 ]; do
+    set -- "$@" "$DNSCRYPT_PROC_ROOT/$other_pid"
+    other_pid=$((other_pid + 1))
+  done
+  mkdir "$@" || return 1
+  for proc_dir in "$@"; do printf 'com.example.app\0' > "$proc_dir/cmdline"; done
+
+  status_cost=$(($(processes_started_by run_control status) - status_cost))
+  watchdog_cost=$(($(processes_started_by run_common_probe watchdog_pid) - watchdog_cost))
+  [ "$status_cost" -lt 200 ] \
+    || fail "status started $status_cost more processes because 400 others exist" || return 1
+  [ "$watchdog_cost" -lt 200 ] \
+    || fail "the watchdog lookup started $watchdog_cost more processes because 400 others exist" || return 1
+
+  # The lookup must still find a watchdog whose PID file was never written.
+  mkdir -p "$DNSCRYPT_PROC_ROOT/$$"
+  printf 'sh\0%s\0' "$MODULE_DIR/scripts/watchdog.sh" > "$DNSCRYPT_PROC_ROOT/$$/cmdline"
+  assert_eq "$$" "$(run_common_probe watchdog_pid)" 'an untracked watchdog was not found'
+}
+
 test_dnscrypt_pid_requires_exact_daemon_argv() {
   proc_dir="$DNSCRYPT_PROC_ROOT/$$"
   pid_file="$MODULE_DIR/run/dnscrypt-proxy.pid"
@@ -4340,6 +4375,7 @@ run_case 'runtime executable is the installed-version authority' test_runtime_ve
 run_case 'module binary promotion precedes persistent start and rolls back' test_module_binary_is_promoted_before_persistent_start_and_rolled_back
 run_case 'pre-drop root-open paths are rejected before config check' test_config_root_open_paths_are_restricted_before_check
 run_case 'PID discovery requires the exact daemon argv and config' test_dnscrypt_pid_requires_exact_daemon_argv
+run_case 'process lookups do not get slower with more processes' test_process_lookup_cost_is_independent_of_other_processes
 run_case 'DNS mode state is exact, fail-closed, and never sourced' test_dns_mode_state_is_exact_and_never_sourced
 run_case 'local readiness separates owned sockets and handler response' test_listener_readiness_requires_owned_tcp_and_udp_loopback_sockets
 run_case 'DNS mode actions are stopped-safe and live-transactional' test_dns_mode_actions_are_stopped_safe_and_live_transactional

@@ -24,6 +24,10 @@
 - Report a network that only offers IPv6 DNS servers. `strict` blocks IPv6 DNS, so apps cannot
   resolve anything there, yet the module used to show `healthy`. It now shows `ipv6_dns_blocked`,
   explains the problem in the WebUI, and sends one notification. IPv6 DNS stays blocked.
+- Start faster after a reboot on phones with many running processes. While dnscrypt-proxy was not
+  running yet, each check for it started several tools for every process on the device. On a phone
+  with 1,200 processes the service was still starting 98 seconds after a reboot, and the WebUI stayed
+  black until its first check was done. Such a check now takes a fraction of a second.
 - Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
 
 ### Releases
