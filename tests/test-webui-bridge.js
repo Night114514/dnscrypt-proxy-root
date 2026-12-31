@@ -132,6 +132,12 @@ async function testSpawn() {
   assert.equal(slow.mostRunning, 1, 'commands ran at the same time, so the backend lock would refuse one of them');
   slow.close();
 
+  const watching = loadSpawnBridge('[ "$1" = logs ] || sleep 1; echo "$1"\n');
+  const finished = [];
+  await Promise.all(['restart', 'logs'].map((action) => watching.bridge.control(action).then(() => finished.push(action))));
+  assert.deepEqual(finished, ['logs', 'restart'], 'the logs cannot be read while another command runs');
+  watching.close();
+
   const starting = loadSpawnBridge('sleep 6 > /dev/null 2>&1 &\necho started\n');
   const startedAt = Date.now();
   assert.equal(await starting.bridge.control('start'), 'started\n', 'starting the daemon lost the output');
@@ -145,12 +151,18 @@ async function testSpawn() {
 }
 
 // Runs the real page script on a stand-in document in which every element exists.
-// Reports the files the page offers for download and the messages it shows.
-async function loadPage(bridge) {
+// Reports the files the page offers for download and the messages it shows. Its clock
+// only moves in wait().
+async function loadPage(bridge, storage = {}) {
   const elements = new Map();
   const blobs = new Map();
   const downloads = [];
   const messages = [];
+  const listeners = {};
+  let timers = [];
+  let timerId = 0;
+  let now = 0;
+  const settle = () => new Promise(setImmediate);
   const element = () => ({
     value: '', textContent: '', dataset: {}, listeners: {}, lastElementChild: {},
     classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
@@ -163,17 +175,36 @@ async function loadPage(bridge) {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
+  const panels = ['overview', 'logs'].map((viewPanel) => ({...element(), dataset: {viewPanel}}));
   const window = {
     DnscryptBridge: {available: () => true, ...bridge},
-    document: {getElementById: byId, createElement: element, querySelectorAll: () => [], documentElement: {dataset: {}}},
+    document: {
+      getElementById: byId, createElement: element, documentElement: {dataset: {}}, hidden: false,
+      querySelectorAll: (selector) => (selector === '[data-view-panel]' ? panels : []),
+    },
     location: {hash: ''}, history: {replaceState() {}}, navigator: {language: 'en'},
-    addEventListener() {}, setTimeout() {}, Blob,
+    localStorage: {getItem: (key) => (key in storage ? storage[key] : null), setItem(key, value) { storage[key] = value; }},
+    addEventListener(type, listener) { listeners[type] = listener; }, Blob,
+    setTimeout(callback, delay) { timerId += 1; timers.push({id: timerId, callback, at: now + delay}); return timerId; },
+    clearTimeout(id) { timers = timers.filter((timer) => timer.id !== id); },
     URL: {createObjectURL: (blob) => { blobs.set(`blob:${blobs.size}`, blob); return `blob:${blobs.size - 1}`; }, revokeObjectURL() {}},
   };
   vm.runInNewContext(appSource, {window}, {filename: appPath});
-  await new Promise(setImmediate);
+  await settle();
   return {
     downloads, messages,
+    async open(view) { window.location.hash = `#${view}`; listeners.hashchange(); await settle(); },
+    hide(hidden) { window.document.hidden = hidden; },
+    async wait(duration) {
+      for (const end = now + duration; now < end; now += 100) {
+        for (let due; (due = timers.find((timer) => timer.at <= now + 100));) {
+          timers = timers.filter((timer) => timer !== due);
+          due.callback();
+        }
+        await settle();
+      }
+    },
+    async turn(id, checked) { byId(id).checked = checked; byId(id).listeners.change({target: byId(id)}); await settle(); },
     async click(id) { await byId(id).listeners.click({currentTarget: byId(id)}); },
     text: (id) => byId(id).textContent,
     type(id, value) { byId(id).value = value; },
@@ -193,6 +224,59 @@ async function testLogExport() {
   assert.ok(text.endsWith(logs), 'the exported file does not contain the unchanged logs');
   assert.match(text, /"module_version": "v9\.9\.9"[^]*"service_state": "degraded"/, 'the exported file does not show the current status');
   assert.ok(page.messages.some((message) => message.includes(page.downloads[0].name)), 'the page does not name the exported file');
+}
+
+async function testLogsAutoRefresh() {
+  let reads = 0;
+  let answer = async () => `read ${reads}\n`;
+  const storage = {};
+  const bridge = {
+    status: async () => ({}),
+    control: async (action) => { if (action !== 'logs') return ''; reads += 1; return answer(); },
+  };
+  const page = await loadPage(bridge, storage);
+  const readsDuring = async (duration) => { const before = reads; await page.wait(duration); return reads - before; };
+  await page.open('logs');
+  assert.equal(await readsDuring(60_000), 0, 'the logs are read although the switch is off');
+
+  await page.turn('logsAutoRefresh', true);
+  assert.equal(page.text('logsResult'), 'read 1\n', 'the switch does not show the logs at once');
+  assert.equal(await readsDuring(15_000), 3, 'the logs are not read every 5 seconds');
+  assert.equal(page.text('logsResult'), 'read 4\n', 'the page does not show the newest logs');
+
+  await page.open('overview');
+  assert.equal(await readsDuring(60_000), 0, 'the logs are read although their page is not open');
+  await page.open('logs');
+  assert.equal(page.text('logsResult'), 'read 5\n', 'opening the page does not show the logs at once');
+  page.hide(true);
+  assert.equal(await readsDuring(60_000), 0, 'the logs are read although nobody can see them');
+  page.hide(false);
+  assert.ok(await readsDuring(5_000) > 0, 'the logs are not read after the page is visible again');
+
+  answer = async () => { throw new Error('root access was lost'); };
+  await page.wait(5_000);
+  assert.equal(page.text('logsResult'), 'root access was lost', 'the page hides why it cannot read the logs');
+  await page.wait(60_000);
+  assert.deepEqual(page.messages, [], 'the same error is shown again and again');
+
+  const pending = [];
+  answer = () => new Promise((resolve) => { pending.push(resolve); });
+  assert.equal(await readsDuring(60_000), 1, 'reading starts again before the last time has ended');
+  await page.turn('logsAutoRefresh', false);
+  await page.turn('logsAutoRefresh', true);
+  answer = async () => 'back\n';
+  pending.forEach((resolve) => resolve('late\n'));
+  await page.wait(5_000);
+  assert.equal(page.text('logsResult'), 'back\n', 'the page does not recover');
+  assert.equal(await readsDuring(15_000), 3, 'turning the switch off and on again reads the logs twice as often');
+
+  const reopened = await loadPage(bridge, storage);
+  await reopened.open('logs');
+  assert.equal(reopened.text('logsResult'), 'back\n', 'the page forgets that the switch is on');
+  await reopened.turn('logsAutoRefresh', false);
+  reads = 0;
+  await reopened.wait(60_000);
+  assert.equal(reads, 0, 'the switch cannot be turned off');
 }
 
 async function testApplySubscriptions() {
@@ -341,6 +425,7 @@ async function main() {
 
   await testSpawn();
   await testLogExport();
+  await testLogsAutoRefresh();
   await testApplySubscriptions();
 
   console.log('WebUI bridge tests passed (18 runtime cases plus canonical-state, policy-scope, and UI invariants).');

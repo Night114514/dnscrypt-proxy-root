@@ -172,11 +172,13 @@
   }
 
   // One command at a time: the backend refuses a second one while it holds its lock.
-  async function execCommand(command) {
+  // Reading the logs needs no lock, and helps most while another command runs.
+  async function execCommand(command, alone) {
     if (typeof command !== 'string' || command.length === 0 || command.length > 20_000_000) {
       throw new Error('Command is empty or exceeds the bridge safety limit');
     }
     const run = bridgeAvailable() && typeof host.ksu.spawn === 'function' ? spawnNative : invokeNative;
+    if (!alone) return run(wrapCommand(command));
     const result = lastCommand.then(() => run(wrapCommand(command)));
     lastCommand = result.catch(() => {});
     return result;
@@ -212,7 +214,7 @@
       input = `echo ${shellQuote(words[payload])} 2>/dev/null | `;
       words[payload] = '-';
     }
-    return execCommand(`${input}sh ${words.map(shellQuote).join(' ')}`);
+    return execCommand(`${input}sh ${words.map(shellQuote).join(' ')}`, action !== 'logs');
   }
 
   function bytesToBase64(bytes) {

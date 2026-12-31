@@ -60,7 +60,7 @@
       'statistics.eyebrow': '已設定的查詢日誌', 'statistics.title': '查詢統計', 'statistics.subtitle': '只解析有效的 dnscrypt-proxy TSV 列；格式錯誤的列會忽略。',
       'statistics.total': '查詢總數', 'statistics.blocked': '已封鎖', 'statistics.rate': '封鎖率', 'statistics.unique': '獨立網域',
       'statistics.topDomains': '最多查詢網域', 'statistics.topBlocked': '最多封鎖網域',
-      'logs.eyebrow': '有界限的日誌讀取器', 'logs.title': '服務日誌', 'logs.subtitle': '後端會拒絕不安全路徑，並限制要求的行數。',
+      'logs.eyebrow': '有界限的日誌讀取器', 'logs.title': '服務日誌', 'logs.subtitle': '後端會拒絕不安全路徑，並限制要求的行數。', 'logs.autoRefresh': '自動重新整理',
       'updates.eyebrow': '已驗證的上游二進位檔', 'updates.title': 'dnscrypt-proxy 更新',
       'updates.subtitle': '更新器會驗證 release asset digest、二進位版本、設定檢查與 atomic rollback 路徑。', 'updates.installed': '已安裝 daemon',
       'backup.eyebrow': 'Generation manifest v2', 'backup.title': '備份與還原', 'backup.subtitle': '把 TOML、四份管理清單和訂閱匯出為一份嚴格 manifest。',
@@ -116,7 +116,7 @@
       'statistics.eyebrow': '已配置的查询日志', 'statistics.title': '查询统计', 'statistics.subtitle': '只解析有效 dnscrypt-proxy TSV 行；格式错误的行会被忽略。',
       'statistics.total': '查询总数', 'statistics.blocked': '已屏蔽', 'statistics.rate': '屏蔽率', 'statistics.unique': '独立域名',
       'statistics.topDomains': '最多查询域名', 'statistics.topBlocked': '最多屏蔽域名',
-      'logs.eyebrow': '有界日志读取器', 'logs.title': '服务日志', 'logs.subtitle': '后端拒绝不安全路径，并限制请求的行数。',
+      'logs.eyebrow': '有界日志读取器', 'logs.title': '服务日志', 'logs.subtitle': '后端拒绝不安全路径，并限制请求的行数。', 'logs.autoRefresh': '自动刷新',
       'updates.eyebrow': '已验证的上游二进制', 'updates.title': 'dnscrypt-proxy 更新',
       'updates.subtitle': '更新器验证 release asset digest、二进制版本、配置检查与原子回滚路径。', 'updates.installed': '已安装 daemon',
       'backup.eyebrow': 'Generation manifest v2', 'backup.title': '备份与恢复', 'backup.subtitle': '把 TOML、四份管理列表与订阅导出成一份严格 manifest。',
@@ -141,6 +141,8 @@
   let latestStatus = null;
   let configBaseline = '';
   let listBaseline = '';
+  let currentView = '';
+  let logsTimer = 0;
 
   function storedValue(key) {
     try { return windowObject.localStorage.getItem(key); } catch (_) { return null; }
@@ -305,6 +307,24 @@
     return bridge.control('save-subscriptions-b64', [bridge.encodeText(byId('subscriptionsEditor').value)]);
   }
 
+  async function loadLogs() {
+    const output = await bridge.control('logs', [byId('logLines').value]);
+    // Setting the same text again would drop what the user has selected.
+    if (byId('logsResult').textContent !== output) byId('logsResult').textContent = output;
+    return '';
+  }
+
+  // While the switch is on and the page with the logs is open and visible, reads them
+  // again 5 seconds after the last time.
+  async function followLogs() {
+    if (!byId('logsAutoRefresh').checked || currentView !== 'logs') return;
+    if (!documentObject.hidden) {
+      await loadLogs().catch((error) => { byId('logsResult').textContent = errorMessage(error); });
+    }
+    windowObject.clearTimeout(logsTimer);
+    logsTimer = windowObject.setTimeout(followLogs, 5000);
+  }
+
   async function loadResolvers() {
     const [names, mode] = await Promise.all([bridge.control('list-resolvers'), bridge.control('get-mode')]);
     byId('resolverEditor').value = names.trim().split(/\s+/).filter(Boolean).join(', ');
@@ -348,6 +368,7 @@
     const validPanel = Array.from(documentObject.querySelectorAll('[data-view-panel]'))
       .find((panel) => panel.dataset.viewPanel === viewName);
     const selected = validPanel ? viewName : 'overview';
+    currentView = selected;
     documentObject.querySelectorAll('[data-view-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.viewPanel === selected));
     documentObject.querySelectorAll('[data-view]').forEach((button) => button.classList.toggle('active', button.dataset.view === selected));
     documentObject.title = `${selected[0].toUpperCase()}${selected.slice(1)} · DNSCrypt Proxy Root`;
@@ -360,6 +381,7 @@
     if (selected === 'configuration' && !byId('configEditor').value) runBusy(null, loadConfig, {toast: false, refreshStatus: false}).catch(() => {});
     if (selected === 'lists' && !byId('listEditor').value) runBusy(null, () => Promise.all([loadList(), loadSubscriptions()]), {toast: false, refreshStatus: false}).catch(() => {});
     if (selected === 'resolvers' && !byId('resolverEditor').value) runBusy(null, loadResolvers, {toast: false, refreshStatus: false}).catch(() => {});
+    if (selected === 'logs') followLogs();
   }
 
   function closeMenu() {
@@ -492,10 +514,12 @@
     }, {toast: false, refreshStatus: false}).catch(() => {}));
 
     byId('statsRefreshButton').addEventListener('click', (event) => runBusy(event.currentTarget, loadStatistics, {toast: false, refreshStatus: false}).catch(() => {}));
-    byId('logsRefreshButton').addEventListener('click', (event) => runBusy(event.currentTarget, async () => {
-      byId('logsResult').textContent = await bridge.control('logs', [byId('logLines').value]);
-      return '';
-    }, {toast: false, refreshStatus: false}).catch(() => {}));
+    byId('logsRefreshButton').addEventListener('click', (event) => runBusy(event.currentTarget, loadLogs, {toast: false, refreshStatus: false}).catch(() => {}));
+    byId('logsAutoRefresh').checked = storedValue('dpr-logs-auto-refresh') === 'on';
+    byId('logsAutoRefresh').addEventListener('change', (event) => {
+      storeValue('dpr-logs-auto-refresh', event.target.checked ? 'on' : 'off');
+      followLogs();
+    });
     byId('logsExportButton').addEventListener('click', (event) => runBusy(event.currentTarget, async () => {
       const status = await refreshStatus({quiet: true});
       const logs = await bridge.control('logs', ['2000']);

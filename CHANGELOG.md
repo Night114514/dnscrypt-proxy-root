@@ -6,6 +6,8 @@
 
 - Export the logs from the WebUI. The new button on the Logs page saves the current status and up to
   2,000 lines of each log as one text file in the Download folder.
+- Refresh the Logs page automatically. While its new switch is on and the page is open, the logs are
+  read again every 5 seconds, also while the service restarts. The WebUI remembers the switch.
 
 ### Fixes
 

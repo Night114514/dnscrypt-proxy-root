@@ -345,6 +345,13 @@ button { color: inherit; }
 }
 .compact-select { max-width: 120px; }
 
+.switch { display: inline-flex; min-height: 38px; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; font-size: 12px; }
+.switch input { position: relative; width: 38px; min-height: 22px; margin: 0; padding: 0; border-radius: 999px; appearance: none; cursor: pointer; transition: background 120ms ease; }
+.switch input::before { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); content: ""; transition: transform 120ms ease, background 120ms ease; }
+.switch input:checked { border-color: var(--accent-strong); background: var(--accent-strong); }
+.switch input:checked::before { background: #06130f; transform: translateX(16px); }
+:root[data-theme="light"] .switch input:checked::before { background: #fff; }
+
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 4px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg); }
 .segmented button { padding: 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; font-weight: 700; }
 .segmented button.active { border-color: rgba(91, 231, 196, 0.22); background: var(--accent-soft); color: var(--accent); }
