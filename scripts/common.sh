@@ -1,4 +1,6 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 Night114514
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # These assignments form the public state of a sourced shell library.
 # shellcheck disable=SC2034
 set -u

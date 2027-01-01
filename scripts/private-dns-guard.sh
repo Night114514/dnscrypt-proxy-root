@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Night114514
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # Private DNS boot guard. While strict keeps Private DNS off, common.sh installs
 # this file as /data/adb/service.d/dnscrypt-proxy-root-private-dns.sh and puts
 # MODDIR, MODE and SPECIFIER (the setting to restore) in front of it.

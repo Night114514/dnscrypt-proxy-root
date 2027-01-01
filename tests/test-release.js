@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Night114514
+// SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -79,19 +81,36 @@ assert.doesNotMatch(shippedJavaScript,
 for (const legalPath of [
   'LICENSE',
   'THIRD_PARTY_NOTICES.md',
-  'LICENSES/GPL-3.0-only.txt',
+  'LICENSES/GPL-3.0-or-later.txt',
   'LICENSES/ISC-dnscrypt-proxy.txt',
 ]) {
   assert.ok(exists(legalPath), `release legal material is missing: ${legalPath}`);
   assert.ok(read(legalPath).trim().length > 0, `release legal material is empty: ${legalPath}`);
 }
 
+assert.match(read('LICENSE'), /^ +GNU AFFERO GENERAL PUBLIC LICENSE\n +Version 3, 19 November 2007\n/,
+  'LICENSE is not the GNU AGPL version 3');
+for (const sourcePath of [
+  'action.sh', 'customize.sh', 'post-fs-data.sh', 'service.sh', 'uninstall.sh',
+  ...fs.readdirSync(path.join(root, 'scripts')).map((name) => `scripts/${name}`),
+  'webui/build.mjs', 'webui/src/app.js', 'webui/src/bridge.js', 'webui/src/index.html',
+  'webui/src/styles.css',
+]) {
+  assert.match(read(sourcePath).split('\n').slice(0, 4).join('\n'),
+    /SPDX-License-Identifier: AGPL-3\.0-or-later/, `${sourcePath} does not state its license`);
+}
+for (const sourcePath of ['webui/src/index.html', 'webui/src/app.js']) {
+  assert.doesNotMatch(read(sourcePath), /\bMIT\b/, `${sourcePath} still names the former license`);
+}
+assert.equal(JSON.parse(read('webui/package.json')).license, 'AGPL-3.0-or-later',
+  'webui/package.json names another license');
+
 const notices = read('THIRD_PARTY_NOTICES.md');
 assert.match(notices, /28b48e580a9b605038bd3de15c5aba08d2258b14/,
   'Magisk installer blob identity is missing from third-party notices');
 assert.match(notices, /37063225d4f344a8f41de8201f679e57098cb7e6/,
   'Magisk source revision is not pinned in third-party notices');
-assert.match(notices, /GPL-3\.0-only/,
+assert.match(notices, /`GPL-3\.0-or-later`/,
   'the copied Magisk installer license is not identified precisely');
 
 const autoUpdate = read('.github/workflows/auto-update.yml');
@@ -114,6 +133,14 @@ for (const workflowPath of [
     `${workflowPath} does not package the license directory`);
   assert.match(workflow, /node webui\/build\.mjs --check/,
     `${workflowPath} does not prove that shipped WebUI assets are reproducible`);
+  // A release stops when a file it checks in the ZIP is missing, so notice a
+  // renamed file here instead of on release day.
+  const checkedFiles = [...workflow.matchAll(/for (?:EXECUTABLE|DATA_FILE) in \\\n([\s\S]*?)\n\s+do\n/g)]
+    .flatMap(([, names]) => names.split(/[\s\\]+/).filter(Boolean));
+  assert.ok(checkedFiles.length > 20, `${workflowPath} no longer checks the files in the ZIP`);
+  for (const name of checkedFiles) {
+    assert.ok(exists(name), `${workflowPath} expects a file that does not exist: ${name}`);
+  }
 }
 
 const update = JSON.parse(read('update.json'));

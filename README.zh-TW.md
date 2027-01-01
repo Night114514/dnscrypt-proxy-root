@@ -215,9 +215,9 @@ JavaScript 語法、ShellCheck、兩套 shell 矩陣、release metadata、ZIP �
 
 ## 授權與第三方內容
 
-項目自有程式碼採 [MIT License](LICENSE)。第三方內容保留各自條款，詳見
+模組採用 [GNU AGPL 第 3 版或之後版本](LICENSE)；v1.0.1 及更舊版本仍可按 MIT 使用。第三方內容保留各自條款，詳見
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 及 [LICENSES/](LICENSES/)。
 
-模組 ZIP 包含一份原樣 Magisk installer script，依 GPL-3.0-only 提供，並列出固定 source commit／
+模組 ZIP 包含一份原樣 Magisk installer script，依 GPL-3.0-or-later 提供，並列出固定 source commit／
 blob provenance。dnscrypt-proxy 執行檔不預載於 ZIP，但更新器會在裝置安裝官方 ISC 授權的 2.1.18
 asset，因此 ZIP 亦包含相應 ISC notice。

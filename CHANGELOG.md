@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### License
+
+- Change the license of the module from MIT to the GNU Affero General Public License, version 3 or
+  later. v1.0.1 and older releases stay available under MIT. Bundled third-party files keep their own
+  licenses.
+- Correct the license of the bundled Magisk installer script to GPL-3.0-or-later, as Magisk states it.
+
 ## v1.0.1 (2027-01-01)
 
 - Updated the approved upstream dnscrypt-proxy release to `2.1.22`.

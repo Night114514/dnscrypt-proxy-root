@@ -280,9 +280,9 @@ branch tip.
 
 ## License and third-party material
 
-Project-owned code is available under the [MIT License](LICENSE). Third-party material remains under
+The module is licensed under the [GNU AGPL, version 3 or later](LICENSE); v1.0.1 and older stay available under MIT. Third-party material remains under
 its own terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/](LICENSES/).
 
-The module ZIP includes a verbatim Magisk installer script under GPL-3.0-only with pinned source/blob
+The module ZIP includes a verbatim Magisk installer script under GPL-3.0-or-later with pinned source/blob
 provenance. The dnscrypt-proxy executable is not bundled, but the updater installs the official
 ISC-licensed 2.1.18 asset on device, so its ISC notice is also included in the module ZIP.

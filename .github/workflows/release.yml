@@ -142,7 +142,7 @@ jobs:
             META-INF/com/google/android/updater-script \
             config/dnscrypt-proxy.toml \
             LICENSE \
-            LICENSES/GPL-3.0-only.txt \
+            LICENSES/GPL-3.0-or-later.txt \
             LICENSES/ISC-dnscrypt-proxy.txt \
             THIRD_PARTY_NOTICES.md \
             webroot/assets/app.css \

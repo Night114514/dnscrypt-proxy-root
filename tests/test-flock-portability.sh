@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Night114514
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -u
 
 ROOT_DIR=$(CDPATH='' cd "${0%/*}/.." && pwd) || exit 1

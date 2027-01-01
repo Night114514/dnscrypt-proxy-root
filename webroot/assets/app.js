@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Night114514
+// SPDX-License-Identifier: AGPL-3.0-or-later
 (function startDnscryptApp(windowObject) {
   'use strict';
 
@@ -69,8 +71,8 @@
       'backup.pendingTitle': '匯入資料仍然待套用。', 'backup.pendingBody': '檢視結果後再重新啟動；commit 失敗會還原完整的上一代。',
       'about.title': '關於此控制平面', 'about.subtitle': 'dnscrypt-proxy-root Android 模組的零依賴、可重現 WebUI。',
       'about.security': '安全邊界', 'about.securityBody': 'WebUI 只要求 allowlisted 操作；Root shell 仍負責驗證、鎖定、擁有權檢查與回滾。',
-      'about.license': '授權', 'about.licenseBody': '專案程式碼採 MIT；模組 ZIP 會一併提供第三方聲明與授權全文。',
-      'about.deviceEvidence': '裝置證據', 'about.deviceEvidenceBody': '桌面 shell 測試不能取代實機驗收；repository 已發布具日期嘅 Xiaomi 14T Pro / KernelSU 報告，適用範圍刻意受限。',
+      'about.license': '授權', 'about.licenseBody': '© 2026 Night114514。本模組是自由軟件，以 GNU AGPL 第 3 版或之後版本授權，不附帶任何保證。原始碼：github.com/Night114514/dnscrypt-proxy-root。授權全文和第三方聲明在模組資料夾內。',
+      'about.deviceEvidence': '裝置證據', 'about.deviceEvidenceBody': '桌面 shell 測試不能取代實機驗收；repository 已發布具日期的 Xiaomi 14T Pro / KernelSU 報告，適用範圍刻意受限。',
       'dynamic.running': '運行中', 'dynamic.stopped': '已停止', 'dynamic.yes': '是', 'dynamic.no': '否',
       'dynamic.applied': '已套用', 'dynamic.pending': '待套用', 'dynamic.unavailable': '不可用',
       'dynamic.ipv6_dns_blocked': 'IPv6 DNS 被封鎖',
@@ -125,7 +127,7 @@
       'backup.pendingTitle': '导入数据仍待应用。', 'backup.pendingBody': '检查结果后再重启；提交失败会恢复完整上一代。',
       'about.title': '关于此控制平面', 'about.subtitle': 'dnscrypt-proxy-root Android 模块的零依赖、可重现 WebUI。',
       'about.security': '安全边界', 'about.securityBody': 'WebUI 只请求允许列表内的操作；Root shell 仍负责验证、锁、所有权检查和回滚。',
-      'about.license': '许可', 'about.licenseBody': '项目代码采用 MIT；模块 ZIP 同时提供第三方声明及许可证全文。',
+      'about.license': '许可', 'about.licenseBody': '© 2026 Night114514。本模块是自由软件，以 GNU AGPL 第 3 版或更高版本授权，不提供任何担保。源代码：github.com/Night114514/dnscrypt-proxy-root。许可证全文和第三方声明在模块文件夹内。',
       'about.deviceEvidence': '设备证据', 'about.deviceEvidenceBody': '桌面 shell 测试不能取代真机验收；repository 已发布带日期的 Xiaomi 14T Pro / KernelSU 报告，适用范围刻意受限。',
       'dynamic.running': '运行中', 'dynamic.stopped': '已停止', 'dynamic.yes': '是', 'dynamic.no': '否',
       'dynamic.applied': '已应用', 'dynamic.pending': '待应用', 'dynamic.unavailable': '不可用',

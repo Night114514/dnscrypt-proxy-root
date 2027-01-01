@@ -1,4 +1,6 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 Night114514
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -u
 
 MODDIR=${0%/*}
