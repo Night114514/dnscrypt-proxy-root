@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.0.1 (2027-01-01)
+
+- Updated the approved upstream dnscrypt-proxy release to `2.1.22`.
+- Rebuilt and revalidated the KernelSU/APatch module archive and update metadata.
+
 ### Additions
 
 - Export the logs from the WebUI. The new button on the Logs page saves the current status and up to
