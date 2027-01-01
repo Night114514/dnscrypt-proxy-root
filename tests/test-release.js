@@ -141,6 +141,8 @@ for (const workflowPath of [
   for (const name of checkedFiles) {
     assert.ok(exists(name), `${workflowPath} expects a file that does not exist: ${name}`);
   }
+  assert.match(workflow, /module changelog\]\([^)]*CHANGELOG\.md\)/,
+    `${workflowPath} does not link the module changelog on the release page`);
 }
 
 const update = JSON.parse(read('update.json'));

@@ -15,6 +15,11 @@
   Details are now in `docs/reference.md` and `docs/reference.zh-TW.md`, notes for developers in
   `CONTRIBUTING.md`, and the device test reports in `docs/`.
 
+### Releases
+
+- Link the changelog of the module on the page of an automatic release. Until now, that page only
+  linked the changelog of dnscrypt-proxy.
+
 ## v1.0.1 (2027-01-01)
 
 - Updated the approved upstream dnscrypt-proxy release to `2.1.22`.
