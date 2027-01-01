@@ -14,7 +14,7 @@ ACTIVE_RESOLVERS_STATE="$RUN_DIR/active-resolvers.state"
 # Backend resource budgets (decoded bytes); keep transport policy separate.
 CONFIG_MAX_BYTES=65536
 SUBSCRIPTION_MAX_ENABLED=32
-SUBSCRIPTION_DOWNLOAD_MAX_BYTES=10485760
+SUBSCRIPTION_DOWNLOAD_MAX_BYTES=33554432
 SUBSCRIPTION_TOTAL_MAX_BYTES=33554432
 SUBSCRIPTION_GENERATED_MAX_BYTES=33554432
 SUBSCRIPTION_FINAL_MAX_BYTES=33554432
@@ -53,6 +53,12 @@ _now_ms() {
 
 shell_quote_json() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\r//g' | tr '\n' ' '
+}
+
+# The same for the output of a command, with "|" between its lines. JSON allows
+# no control characters, and nslookup aligns its output with tabs.
+output_quote_json() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|' | tr '[:cntrl:]' ' '
 }
 
 # Keep only the 5 most recent config backups so they cannot grow unbounded.
@@ -310,47 +316,6 @@ ensure_config() {
   runtime_config_inputs_are_trusted
 }
 
-save_route_localnet_state() {
-  _route_state_file="$RUN_DIR/route-localnet.state"
-  _route_boot_id=$(cat "$PROC_SYS_ROOT/kernel/random/boot_id" 2>/dev/null || true)
-  [ -n "$_route_boot_id" ] || return 1
-  case "$(cat "$_route_state_file" 2>/dev/null || true)" in
-    "$_route_boot_id":0|"$_route_boot_id":1) return 0 ;;
-  esac
-  _route_original=$(cat "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null || true)
-  case "$_route_original" in
-    0|1) ;;
-    *) return 1 ;;
-  esac
-  _route_tmp="$_route_state_file.$$.tmp"
-  printf '%s:%s\n' "$_route_boot_id" "$_route_original" > "$_route_tmp" || {
-    rm -f "$_route_tmp"
-    return 1
-  }
-  chmod 0600 "$_route_tmp" 2>/dev/null || true
-  mv -f "$_route_tmp" "$_route_state_file" || {
-    rm -f "$_route_tmp"
-    return 1
-  }
-}
-
-restore_route_localnet_state() {
-  _route_state_file="$RUN_DIR/route-localnet.state"
-  [ -f "$_route_state_file" ] || return 0
-  _route_boot_id=$(cat "$PROC_SYS_ROOT/kernel/random/boot_id" 2>/dev/null || true)
-  [ -n "$_route_boot_id" ] || return 1
-  _route_state=$(cat "$_route_state_file" 2>/dev/null || true)
-  case "$_route_state" in
-    "$_route_boot_id":0) _route_restore=0 ;;
-    "$_route_boot_id":1) _route_restore=1 ;;
-    *) rm -f "$_route_state_file"; return 0 ;;
-  esac
-  sysctl -w "net.ipv4.conf.all.route_localnet=$_route_restore" 2>/dev/null \
-    || echo "$_route_restore" > "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null \
-    || return 1
-  rm -f "$_route_state_file"
-}
-
 boot_marker_state() {
   _boot_marker_file="$1"
   if [ ! -e "$_boot_marker_file" ] && [ ! -L "$_boot_marker_file" ]; then
@@ -517,11 +482,34 @@ write_firewall_marker() {
   [ "$(firewall_marker_state)" = valid ]
 }
 
-firewall_chain_exists() {
-  _chain_tool="$1"
-  _chain_table="$2"
-  _chain_name="$3"
-  "$_chain_tool" -t "$_chain_table" -S "$_chain_name" >/dev/null 2>&1
+# Android's netd changes the same tables and holds the xtables lock while it does.
+# Wait for the lock; without -w iptables gives up at once with status 4. Android 7
+# only knows -w without a limit and answers "-w 5" with a usage error, status 2.
+run_iptables() {
+  _iptables_tool="$1"
+  shift
+  command "$_iptables_tool" -w 5 "$@"
+  _iptables_status=$?
+  [ "$_iptables_status" -eq 2 ] || return "$_iptables_status"
+  command "$_iptables_tool" -w "$@"
+}
+# Defined only for tools that exist, so has_cmd keeps working.
+if has_cmd iptables; then iptables() { run_iptables iptables "$@"; }; fi
+if has_cmd ip6tables; then ip6tables() { run_iptables ip6tables "$@"; }; fi
+
+# Prints which module chains exist: none, both, one or unknown. iptables answers 1
+# for a missing chain; any other failure says nothing about the rules.
+firewall_chains_state() {
+  iptables -t nat -S DNSCRYPT_PROXY >/dev/null 2>&1
+  _chains_v4=$?
+  ip6tables -t filter -S DNSCRYPT_PROXY6 >/dev/null 2>&1
+  _chains_v6=$?
+  case "$_chains_v4:$_chains_v6" in
+    0:0) echo both ;;
+    1:1) echo none ;;
+    0:1|1:0) echo one ;;
+    *) echo unknown ;;
+  esac
 }
 
 firewall_legacy_shape_exact() {
@@ -645,8 +633,7 @@ remove_exact_legacy_firewall() {
     && iptables -t nat -X DNSCRYPT_PROXY >/dev/null 2>&1 \
     && ip6tables -t filter -F DNSCRYPT_PROXY6 >/dev/null 2>&1 \
     && ip6tables -t filter -X DNSCRYPT_PROXY6 >/dev/null 2>&1 \
-    && ! firewall_chain_exists iptables nat DNSCRYPT_PROXY \
-    && ! firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6
+    && [ "$(firewall_chains_state)" = none ]
 }
 
 prepare_firewall_ownership() {
@@ -654,29 +641,23 @@ prepare_firewall_ownership() {
   case "$_firewall_marker_state" in
     valid)
       load_firewall_token || return 1
-      _v4_chain_present=0
-      _v6_chain_present=0
-      firewall_chain_exists iptables nat DNSCRYPT_PROXY && _v4_chain_present=1
-      firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6 && _v6_chain_present=1
-      if [ "$_v4_chain_present" -eq 0 ] && [ "$_v6_chain_present" -eq 0 ]; then
-        # A complete external firewall reset removed both token-bound chains.
-        # Clear the now-stale generation and acquire new chains exclusively.
-        rm -f "$FIREWALL_OWNERSHIP_FILE" || return 1
-      elif [ "$_v4_chain_present" -eq 1 ] && [ "$_v6_chain_present" -eq 1 ] \
-        && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
-        return 0
-      else
-        # A partial or mismatched generation is ambiguous. Never flush it.
-        return 1
-      fi
+      case "$(firewall_chains_state)" in
+        none)
+          # A complete external firewall reset removed both token-bound chains.
+          # Clear the now-stale generation and acquire new chains exclusively.
+          rm -f "$FIREWALL_OWNERSHIP_FILE" || return 1
+          ;;
+        both)
+          firewall_owned_chains_exact "$FIREWALL_TOKEN"
+          return
+          ;;
+        # A partial or unreadable generation is ambiguous. Never flush it.
+        *) return 1 ;;
+      esac
       ;;
     invalid) return 1 ;;
   esac
-  _v4_chain_present=0
-  _v6_chain_present=0
-  firewall_chain_exists iptables nat DNSCRYPT_PROXY && _v4_chain_present=1
-  firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6 && _v6_chain_present=1
-  if [ "$_v4_chain_present" -ne 0 ] || [ "$_v6_chain_present" -ne 0 ]; then
+  if [ "$(firewall_chains_state)" != none ]; then
     # v0.9.0 created these chains before a token-bound ownership marker existed.
     # Exact shape alone is not provenance: adoption additionally requires the
     # one-boot installer marker derived from a trusted old module version.
@@ -734,20 +715,6 @@ apply_iptables() {
     return 1
   fi
   load_firewall_token || return 1
-  # route_localnet must be enabled so the kernel does not drop packets DNAT'd to
-  # 127.0.0.1 from the OUTPUT chain.
-  if ! save_route_localnet_state; then
-    log_msg "$CONTROL_LOG" "Unable to preserve route_localnet; DNS redirection was not installed."
-    remove_iptables >/dev/null 2>&1 || true
-    return 1
-  fi
-  sysctl -w net.ipv4.conf.all.route_localnet=1 2>/dev/null \
-    || echo 1 > "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null || {
-      log_msg "$CONTROL_LOG" "Unable to enable route_localnet; DNS redirection was not installed."
-      restore_route_localnet_state
-      return 1
-    }
-
   firewall_owned_chains_exact "$FIREWALL_TOKEN" || {
     log_msg "$CONTROL_LOG" "The token-bound firewall generation changed before attachment; strict policy was refused."
     return 1
@@ -792,8 +759,16 @@ firewall_rules_present() {
   has_cmd iptables && has_cmd ip6tables || return 1
   [ "$(firewall_marker_state)" = valid ] \
     && load_firewall_token \
-    && firewall_owned_policy_exact "$FIREWALL_TOKEN" \
-    && [ "$(cat "$PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet" 2>/dev/null)" = "1" ]
+    && firewall_owned_policy_exact "$FIREWALL_TOKEN"
+}
+
+# Do the module's rules still send DNS to dnscrypt-proxy? Also true if iptables
+# cannot tell.
+dns_is_redirected() {
+  [ "$(firewall_marker_state)" = valid ] || return 1
+  _redirect_rules=$(iptables -t nat -S OUTPUT 2>/dev/null) || return 0
+  case "$_redirect_rules" in *" -j DNSCRYPT_PROXY"*) return 0 ;; esac
+  return 1
 }
 
 firewall_rules_absent() {
@@ -808,13 +783,8 @@ firewall_rules_absent() {
   _adoption_marker_state=$(boot_marker_state "$LEGACY_FIREWALL_ADOPTION_FILE")
   case "$_adoption_marker_state" in
     valid)
-      has_cmd iptables && has_cmd ip6tables || return 1
-      if ! firewall_chain_exists iptables nat DNSCRYPT_PROXY \
-        && ! firewall_chain_exists ip6tables filter DNSCRYPT_PROXY6; then
-        rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || return 1
-      else
-        return 1
-      fi
+      [ "$(firewall_chains_state)" = none ] || return 1
+      rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || return 1
       ;;
     invalid) return 1 ;;
   esac
@@ -832,22 +802,29 @@ remove_iptables() {
       if ! load_firewall_token; then
         _remove_status=1
       else
-        _remove_v4_present=0
-        _remove_v6_present=0
-        has_cmd iptables \
-          && firewall_chain_exists iptables nat "$CHAIN" && _remove_v4_present=1
-        has_cmd ip6tables \
-          && firewall_chain_exists ip6tables filter "$IP6_CHAIN" && _remove_v6_present=1
-        if [ "$_remove_v4_present" -eq 0 ] && [ "$_remove_v6_present" -eq 0 ]; then
-          rm -f "$FIREWALL_OWNERSHIP_FILE" || _remove_status=1
-        elif [ "$_remove_v4_present" -eq 1 ] && [ "$_remove_v6_present" -eq 1 ] \
-          && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
-          _remove_owned=1
-        else
-          # A marker never authorizes deletion of a partial or token-mismatched
-          # chain generation. Preserve it for explicit administrator recovery.
-          _remove_status=1
-        fi
+        _remove_chains=$(firewall_chains_state)
+        case "$_remove_chains" in
+          none)
+            rm -f "$FIREWALL_OWNERSHIP_FILE" "$FIREWALL_REMOVAL_FILE" || _remove_status=1
+            ;;
+          one|both)
+            # Ownership was proven before a removal started, so a removal that
+            # was cut short may continue with whatever chains it left.
+            if [ "$(cat "$FIREWALL_REMOVAL_FILE" 2>/dev/null)" = "$FIREWALL_TOKEN" ]; then
+              _remove_owned=1
+            elif [ "$_remove_chains" = both ] \
+              && firewall_owned_chains_exact "$FIREWALL_TOKEN"; then
+              printf '%s\n' "$FIREWALL_TOKEN" > "$FIREWALL_REMOVAL_FILE" || true
+              _remove_owned=1
+            else
+              # A marker never authorizes deletion of a partial or token-mismatched
+              # chain generation. Preserve it for explicit administrator recovery.
+              _remove_status=1
+            fi
+            ;;
+          # iptables could not tell. Keep the marker so a later attempt can clean up.
+          *) _remove_status=1 ;;
+        esac
       fi
       ;;
     invalid) _remove_status=1 ;;
@@ -856,40 +833,26 @@ remove_iptables() {
       if [ "$_remove_adoption_state" = valid ]; then
         if firewall_legacy_shape_exact && remove_exact_legacy_firewall; then
           rm -f "$LEGACY_FIREWALL_ADOPTION_FILE" || _remove_status=1
+        elif [ "$(firewall_chains_state)" = none ]; then
+          rm -f "$LEGACY_FIREWALL_ADOPTION_FILE"
         else
-          _remove_v4_present=0
-          _remove_v6_present=0
-          has_cmd iptables \
-            && firewall_chain_exists iptables nat "$CHAIN" && _remove_v4_present=1
-          has_cmd ip6tables \
-            && firewall_chain_exists ip6tables filter "$IP6_CHAIN" && _remove_v6_present=1
-          if [ "$_remove_v4_present" -eq 0 ] && [ "$_remove_v6_present" -eq 0 ]; then
-            rm -f "$LEGACY_FIREWALL_ADOPTION_FILE"
-          else
-            _remove_status=1
-          fi
+          _remove_status=1
         fi
       elif [ "$_remove_adoption_state" = invalid ]; then
         _remove_status=1
       fi
       ;;
   esac
-  if [ "$_remove_owned" -eq 1 ] && has_cmd iptables; then
+  if [ "$_remove_owned" -eq 1 ]; then
     while iptables -t nat -D OUTPUT -p udp --dport 53 -j "$CHAIN" >/dev/null 2>&1; do :; done
     while iptables -t nat -D OUTPUT -p tcp --dport 53 -j "$CHAIN" >/dev/null 2>&1; do :; done
     iptables -t nat -F "$CHAIN" >/dev/null 2>&1 || true
     iptables -t nat -X "$CHAIN" >/dev/null 2>&1 || true
-  fi
-  if [ "$_remove_owned" -eq 1 ] && has_cmd ip6tables; then
     while ip6tables -t filter -D OUTPUT -j "$IP6_CHAIN" >/dev/null 2>&1; do :; done
     ip6tables -t filter -F "$IP6_CHAIN" >/dev/null 2>&1 || true
     ip6tables -t filter -X "$IP6_CHAIN" >/dev/null 2>&1 || true
-  fi
-  if [ "$_remove_owned" -eq 1 ]; then
-    if has_cmd iptables && has_cmd ip6tables \
-      && ! firewall_chain_exists iptables nat "$CHAIN" \
-      && ! firewall_chain_exists ip6tables filter "$IP6_CHAIN"; then
-      rm -f "$FIREWALL_OWNERSHIP_FILE"
+    if [ "$(firewall_chains_state)" = none ]; then
+      rm -f "$FIREWALL_OWNERSHIP_FILE" "$FIREWALL_REMOVAL_FILE"
     else
       _remove_status=1
     fi
@@ -907,10 +870,67 @@ remove_iptables() {
       ;;
     invalid) _remove_status=1 ;;
   esac
-  # Restore the value that existed before this module changed it in this boot.
-  restore_route_localnet_state || _remove_status=1
-  log_msg "$CONTROL_LOG" "Removed DNS redirection rules."
+  if [ "$_remove_status" -eq 0 ]; then
+    log_msg "$CONTROL_LOG" "Removed DNS redirection rules."
+  else
+    log_msg "$CONTROL_LOG" "DNS redirection rules could not be removed completely."
+  fi
   return "$_remove_status"
+}
+
+# Prints how many DNS packets strict has redirected (IPv4) and rejected (IPv6).
+# Fails if a rule cannot be read.
+strict_dns_packets() {
+  iptables -t nat -L DNSCRYPT_PROXY -n -v -x 2>/dev/null \
+    | awk '$3 == "DNAT" { n += $1; seen = 1 } END { print n + 0; exit !seen }' \
+    && ip6tables -t filter -L DNSCRYPT_PROXY6 -n -v -x 2>/dev/null \
+      | awk '$3 == "REJECT" { n += $1; seen = 1 } END { print n + 0; exit !seen }'
+}
+
+# strict rejects IPv6 DNS, because dnscrypt-proxy only listens on IPv4. If a
+# network has no IPv4 DNS server, apps can then resolve nothing, although every
+# part of this module works. Prints "blocked" in that case, otherwise "ok", and
+# nothing if the firewall cannot be read.
+check_ipv6_dns() {
+  if [ "$(get_dns_mode 2>/dev/null)" != strict ] || ! load_firewall_token; then
+    rm -f "$IPV6_DNS_STATE_FILE"
+    echo ok
+    return 0
+  fi
+  _ipv6_dns_packets=$(strict_dns_packets) || return 1
+  # shellcheck disable=SC2046,SC2086
+  set -- $_ipv6_dns_packets $(cat "$IPV6_DNS_STATE_FILE" 2>/dev/null)
+  _ipv6_dns_v4=$1
+  _ipv6_dns_v6=$2
+  # New rules count from zero, so numbers about earlier rules mean nothing.
+  { [ "$#" -eq 6 ] && [ "$3" = "$FIREWALL_TOKEN" ]; } || set -- "$1" "$2" "" 0 0 ok
+  _ipv6_dns_state=ok
+  if [ "$6" = blocked ] || { [ "$1" = "$4" ] && [ "$2" != "$5" ]; }; then
+    # Only IPv6 DNS since the last check. It may come from one app with its own
+    # server, so let Android resolve a name and see which rule that hits. The name
+    # is new, because Android caches answers. The full path matters: the ping of
+    # a static BusyBox may not ask Android's resolver.
+    bounded_diagnostic_command 8 "${DNSCRYPT_SYSTEM_PING:-/system/bin/ping}" -c 1 -W 1 \
+      "dns-check-$$-$(date +%s).invalid" >/dev/null 2>&1
+    _ipv6_dns_packets=$(strict_dns_packets) || return 1
+    # shellcheck disable=SC2086
+    set -- $_ipv6_dns_packets
+    if [ "$1" = "$_ipv6_dns_v4" ] && [ "$2" != "$_ipv6_dns_v6" ]; then
+      _ipv6_dns_state=blocked
+    fi
+  fi
+  _ipv6_dns_tmp="$IPV6_DNS_STATE_FILE.$$.tmp"
+  printf '%s\n' "$FIREWALL_TOKEN $1 $2 $_ipv6_dns_state" > "$_ipv6_dns_tmp" \
+    && mv -f "$_ipv6_dns_tmp" "$IPV6_DNS_STATE_FILE" || return 1
+  echo "$_ipv6_dns_state"
+}
+
+ipv6_dns_is_blocked() {
+  load_firewall_token || return 1
+  case "$(cat "$IPV6_DNS_STATE_FILE" 2>/dev/null)" in
+    "$FIREWALL_TOKEN "*" blocked") return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 strict_policy_present() {
@@ -1724,14 +1744,21 @@ terminate_dnscrypt_process() {
 }
 
 stop_service() {
+  # Without the daemon the redirect rules would cut off DNS, so they go first. If
+  # iptables cannot remove them right now, keep both and let the caller try again.
+  _stop_cleanup_status=0
+  remove_iptables >/dev/null 2>&1 || _stop_cleanup_status=1
+  if [ "$_stop_cleanup_status" -ne 0 ] && dns_is_redirected; then
+    log_msg "$SERVICE_LOG" "dnscrypt-proxy was not stopped because the firewall is unavailable."
+    echo "The firewall is busy, so dnscrypt-proxy keeps running. Try again in a moment."
+    return 1
+  fi
   # Mark this as an intentional stop so the service watchdog does not treat it as a
   # crash. start_service removes the marker again.
   : > "$USER_STOPPED_FILE"
   rm -f "$STARTUP_STATE_FILE"
   clear_start_failure
-  _stop_cleanup_status=0
   terminate_dnscrypt_process || _stop_cleanup_status=1
-  remove_iptables >/dev/null 2>&1 || _stop_cleanup_status=1
   firewall_rules_absent || _stop_cleanup_status=1
   if ! restore_private_dns; then
     log_msg "$SERVICE_LOG" "Failed to restore the saved Android Private DNS settings."
@@ -1739,7 +1766,7 @@ stop_service() {
     return 1
   fi
   if [ "$_stop_cleanup_status" -ne 0 ]; then
-    log_msg "$SERVICE_LOG" "dnscrypt-proxy stop left incomplete process, firewall, or route_localnet cleanup."
+    log_msg "$SERVICE_LOG" "dnscrypt-proxy stop left incomplete process or firewall cleanup."
     echo "dnscrypt-proxy stop cleanup was incomplete."
     return 1
   fi
@@ -1813,7 +1840,10 @@ service_state() {
     return 1
   fi
   case "$_state_mode" in
-    strict) strict_policy_present || { echo "policy_fault"; return 1; } ;;
+    strict)
+      strict_policy_present || { echo "policy_fault"; return 1; }
+      ipv6_dns_is_blocked && { echo "ipv6_dns_blocked"; return 1; }
+      ;;
     upstream_only) upstream_only_policy_present || { echo "policy_fault"; return 1; } ;;
   esac
   if [ "$(upstream_probe_state)" = "offline" ]; then
@@ -1932,6 +1962,7 @@ print_status() {
   config_apply=$(config_apply_state 2>/dev/null || true)
   [ -n "$config_apply" ] || config_apply=unavailable
   version=$(installed_version)
+  module_version=$(module_prop_version || true)
   manager=$(manager_name)
   update_state="unknown"
   update_msg=""
@@ -1941,11 +1972,22 @@ print_status() {
     update_msg=$(sed -n 's/^message=//p' "$UPDATE_STATUS_FILE" | head -n 1)
     update_time=$(sed -n 's/^time=//p' "$UPDATE_STATUS_FILE" | head -n 1)
   fi
-  printf '{"running":%s,"healthy":%s,"pid":"%s","uid":"%s","listener":%s,"local_dns":%s,"dns_mode":"%s","service_state":"%s","start_failure":"%s","firewall":"%s","upstream":"%s","config_apply_state":"%s","version":"%s","manager":"%s","config":"%s","update_state":"%s","update_message":"%s","update_time":"%s"}\n' \
+  printf '{"running":%s,"healthy":%s,"pid":"%s","uid":"%s","listener":%s,"local_dns":%s,"dns_mode":"%s","service_state":"%s","start_failure":"%s","firewall":"%s","upstream":"%s","config_apply_state":"%s","version":"%s","module_version":"%s","manager":"%s","config":"%s","update_state":"%s","update_message":"%s","update_time":"%s"}\n' \
     "$running" "$healthy" "$(shell_quote_json "$pid")" "$(shell_quote_json "$uid")" "$listener" "$local_dns" \
     "$(shell_quote_json "$dns_mode")" "$(shell_quote_json "$state")" "$(shell_quote_json "$start_failure")" "$(shell_quote_json "$firewall")" "$(shell_quote_json "$upstream")" \
-    "$(shell_quote_json "$config_apply")" "$(shell_quote_json "$version")" "$(shell_quote_json "$manager")" "$(shell_quote_json "$CONFIG_FILE")" \
+    "$(shell_quote_json "$config_apply")" "$(shell_quote_json "$version")" "$module_version" "$(shell_quote_json "$manager")" "$(shell_quote_json "$CONFIG_FILE")" \
     "$(shell_quote_json "$update_state")" "$(shell_quote_json "$update_msg")" "$(shell_quote_json "$update_time")"
+}
+
+# Decode the payload of a save or import action into a file. "-" stands for stdin,
+# because an argument holds at most 128 KiB. Nothing on stdin is an error, so that a
+# lost payload does not clear a list.
+decode_payload() {
+  if [ "$1" = - ]; then
+    base64_decode > "$2" 2>/dev/null && [ -s "$2" ]
+  else
+    printf '%s' "$1" | base64_decode > "$2" 2>/dev/null
+  fi
 }
 
 save_config_b64() {
@@ -1959,7 +2001,7 @@ save_config_b64() {
     return 1
   }
   tmp="$RUN_DIR/dnscrypt-proxy.toml.$$.new"
-  printf '%s' "$payload" | base64_decode > "$tmp" 2>/dev/null || {
+  decode_payload "$payload" "$tmp" || {
     echo "Failed to decode base64 config."
     rm -f "$tmp"
     return 1
@@ -2500,13 +2542,6 @@ show_logs() {
   tail -n "$lines" "$UPDATE_LOG" 2>/dev/null || true
   echo "===== control.log ====="
   tail -n "$lines" "$CONTROL_LOG" 2>/dev/null || true
-  echo "===== dnscrypt-proxy.log ====="
-  _proxy_log=$(proxy_log_path)
-  if log_file_is_safe_for_read "$_proxy_log"; then
-    tail -n "$lines" "$_proxy_log" 2>/dev/null || true
-  elif [ -e "$_proxy_log" ] || [ -L "$_proxy_log" ]; then
-    echo "Log path is unsafe or exceeds the 16 MiB read limit."
-  fi
 }
 
 dns_test() {
@@ -2550,8 +2585,8 @@ dns_test() {
   else
     _direct="N/A"
   fi
-  _result_escaped=$(printf '%s' "$_result" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|')
-  _direct_escaped=$(printf '%s' "$_direct" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' '|')
+  _result_escaped=$(output_quote_json "$_result")
+  _direct_escaped=$(output_quote_json "$_direct")
   printf '{"domain":"%s","result":"%s","direct":"%s","comparison_scope":"%s","latency_ms":%d,"server":"127.0.0.1:%d"}\n' \
     "$_domain" "$_result_escaped" "$_direct_escaped" "$_comparison_scope" "$_latency" "$PORT"
 }
@@ -3062,8 +3097,9 @@ export_config() {
   if [ -f "$CONFIG_DIR/subscriptions.json" ]; then
     _subs_b64=$(base64_encode_file "$CONFIG_DIR/subscriptions.json") || return 1
   fi
-  printf '{"version":2,"config":"%s","blocked_names":"%s","allowed_names":"%s","blocked_ips":"%s","allowed_ips":"%s","subscriptions":"%s"}\n' \
-    "$_config_b64" "$_blocked_names_b64" "$_allowed_names_b64" "$_blocked_ips_b64" "$_allowed_ips_b64" "$_subs_b64"
+  # Not printf: it is no builtin in Android's shell, so a large list does not fit
+  # into its arguments.
+  echo "{\"version\":2,\"config\":\"$_config_b64\",\"blocked_names\":\"$_blocked_names_b64\",\"allowed_names\":\"$_allowed_names_b64\",\"blocked_ips\":\"$_blocked_ips_b64\",\"allowed_ips\":\"$_allowed_ips_b64\",\"subscriptions\":\"$_subs_b64\"}"
 }
 
 import_backup_at_is_trusted() {
@@ -3250,7 +3286,7 @@ import_config_b64() {
       echo "Failed to create a private import workspace."
       return 1
     }
-  if ! printf '%s' "$_data_b64" | base64_decode > "$_import_dir/import.json" 2>/dev/null \
+  if ! decode_payload "$_data_b64" "$_import_dir/import.json" \
     || [ ! -s "$_import_dir/import.json" ]; then
     rm -rf "$_import_dir"
     echo "Failed to decode import data."
@@ -3276,10 +3312,11 @@ import_config_b64() {
     _import_file_and_limit=${_import_field_spec#*:}
     _import_name=${_import_file_and_limit%%:*}
     _import_limit=${_import_file_and_limit#*:}
-    _encoded=$(sed -n \
-      "s/^.*\"$_import_field\":\"\([A-Za-z0-9+/=]*\)\".*$/\1/p" \
-      "$_import_dir/import.json")
-    if ! printf '%s' "$_encoded" | base64_decode > "$_import_dir/$_import_name" 2>/dev/null; then
+    # Not sed: on Android it needs hours to copy a large field out of the line.
+    if ! awk -F'"' -v key="$_import_field" \
+        '{ for (i = 4; i < NF; i += 4) if ($i == key) print $(i + 2) }' \
+        "$_import_dir/import.json" > "$_import_dir/field.b64" \
+      || ! base64_decode < "$_import_dir/field.b64" > "$_import_dir/$_import_name" 2>/dev/null; then
       rm -rf "$_import_dir"
       echo "Failed to decode import field: $_import_field"
       return 1
@@ -3577,7 +3614,7 @@ save_subscriptions_b64() {
     return 1
   }
   _tmp_subscriptions="$RUN_DIR/subscriptions.$$.json"
-  if ! printf '%s' "$_data_b64" | base64_decode > "$_tmp_subscriptions" 2>/dev/null; then
+  if ! decode_payload "$_data_b64" "$_tmp_subscriptions"; then
     rm -f "$_tmp_subscriptions"
     echo "Failed to decode subscriptions."
     return 1
@@ -3663,7 +3700,7 @@ save_list_b64() {
     fi
   fi
   _list_tmp="$RUN_DIR/list.$$.new"
-  if ! printf '%s' "$_list_payload" | base64_decode > "$_list_tmp" 2>/dev/null; then
+  if ! decode_payload "$_list_payload" "$_list_tmp"; then
     rm -f "$_list_tmp"
     echo "Failed to decode list data."
     return 1
@@ -3755,8 +3792,119 @@ save_list_b64() {
 }
 
 cleanup_subscription_transaction() {
-  rm -f "$_pairs_file" "$_download_file" "$_generated_file" \
+  rm -f "$_pairs_file" "$_download_file" "$_counts_file" "$_generated_file" \
     "$_user_file" "$_final_file"
+}
+
+# Convert one downloaded list to dnscrypt-proxy name rules on stdout. Hosts files,
+# Adblock/AdGuard domain rules, plain domains and dnscrypt-proxy's own exact and
+# wildcard rules are accepted. dnscrypt-proxy silently never matches a line in any
+# other syntax, so such lines are counted instead of being passed through.
+# $2 receives "<rules> <duplicates> <unsupported lines>".
+#
+# The list is read twice: the first pass collects Adblock exceptions. They only
+# cancel rules for the same domain or its subdomains, because dnscrypt-proxy
+# cannot exempt a subdomain from a blocked parent inside the blocklist.
+normalize_subscription_list() {
+  LC_ALL=C awk -v counts="$2" '
+    function domain(name) {
+      sub(/\.$/, "", name)
+      if (length(name) > 253 || name !~ /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/ \
+          || name !~ /\.[a-z0-9-]*[a-z][a-z0-9-]*$/) return ""
+      return name
+    }
+    # "||name^" is a domain or a whole TLD. Sets the global "modifiers".
+    function adblock_domain(rule,   at) {
+      modifiers = ""
+      at = index(rule, "$")
+      if (at) { modifiers = substr(rule, at + 1); rule = substr(rule, 1, at - 1) }
+      sub(/^\|\|/, "", rule)
+      sub(/\^?\|?$/, "", rule)
+      return rule ~ /^[a-z][a-z0-9-]+$/ ? rule : domain(rule)
+    }
+    # Is there an exception for the name or a parent of it? An important rule
+    # yields to important exceptions only.
+    function exempted(name, important,   at) {
+      while (exceptions) {
+        if ((name in allowed) && allowed[name] >= important) return 1
+        at = index(name, ".")
+        if (!at) return 0
+        name = substr(name, at + 1)
+      }
+      return 0
+    }
+    function emit(rule, important) {
+      if (rule in seen) { duplicates++; return }
+      if (exempted(rule, important)) return
+      seen[rule] = 1
+      print rule
+      rules++
+    }
+    {
+      line = tolower($0)
+      if (FNR == 1) sub(/^[^ -~]+/, "", line) # UTF-8 byte order mark
+      gsub(/^[ \t]+|[ \t\r]+$/, "", line)
+      if (line == "" || line ~ /^[#!]/ || line ~ /^\[.*\]$/) next
+    }
+    pass == 1 {
+      if (line ~ /^@@\|\|/) {
+        name = adblock_domain(substr(line, 3))
+        if (name != "" && (modifiers == "" || modifiers == "important")) {
+          if (!allowed[name]) allowed[name] = (modifiers == "important")
+          exceptions = 1
+        }
+      } else if (line ~ /^\|\|.*\$badfilter$/) {
+        name = adblock_domain(line)
+        if (name != "" && modifiers == "badfilter") disabled[name] = 1
+      }
+      next
+    }
+    line ~ /^@@/ {
+      name = adblock_domain(substr(line, 3))
+      if (!(name in allowed)) unsupported++
+      next
+    }
+    line ~ /^\|\|/ {
+      name = adblock_domain(line)
+      if (modifiers == "" && (name in disabled)) next
+      if (name != "" && (modifiers == "" || modifiers == "important")) emit(name, modifiers == "important")
+      else if (modifiers != "badfilter") unsupported++
+      next
+    }
+    {
+      sub(/[ \t]+#.*$/, "", line)
+      fields = split(line, field, /[ \t]+/)
+      if (fields > 1) {
+        found = 0
+        if (field[1] ~ /^(0\.0\.0\.0|127\.0\.0\.1|0|::|::0|::1|0:0:0:0:0:0:0:[01])$/) {
+          for (i = 2; i <= fields; i++) {
+            name = domain(field[i])
+            if (name != "" && name != "localhost.localdomain") { emit(name); found = 1 }
+          }
+        }
+        if (!found) unsupported++
+        next
+      }
+      # "*.name" and ".name" are the same suffix rule as "name".
+      name = line
+      sub(/^\*?\./, "", name)
+      if (domain(name) != "") emit(domain(name))
+      else if (line ~ /^=/ && domain(substr(line, 2)) != "") emit(line)
+      else if (line ~ /[*?[]/ && line ~ /[a-z0-9][a-z0-9]/ \
+          && line ~ /^([a-z0-9_.*?-]|\[\^?[a-z0-9_-]+\])+$/) emit(line)
+      else unsupported++
+    }
+    END {
+      # The blocklist cannot release a name while it blocks a parent of it.
+      for (name in allowed) {
+        while (at = index(name, ".")) {
+          name = substr(name, at + 1)
+          if (name in seen) { unsupported++; break }
+        }
+      }
+      print rules + 0, duplicates + 0, unsupported + 0 > counts
+    }
+  ' pass=1 "$1" pass=2 "$1"
 }
 
 subscription_file_within_limit() {
@@ -3778,6 +3926,7 @@ apply_subscriptions() {
   _end_marker='## END dnscrypt-proxy-root managed subscriptions'
   _pairs_file="$RUN_DIR/subscription-pairs.$$"
   _download_file="$RUN_DIR/subscription-download.$$"
+  _counts_file="$RUN_DIR/subscription-counts.$$"
   _generated_file="$RUN_DIR/subscription-generated.$$"
   _user_file="$RUN_DIR/subscription-user.$$"
   _final_file="$RUN_DIR/subscription-final.$$"
@@ -3816,22 +3965,24 @@ apply_subscriptions() {
   fi
   _i=0
   _subs_total=0
+  _subs_summary=
   _download_failed=0
+  _download_reason="the download metadata could not be processed"
   while IFS='|' read -r _url _en; do
     [ "$_en" = "true" ] || continue
     [ -n "$_url" ] || continue
     case "$_url" in
       https://*) ;;
-      *) log_msg "$CONTROL_LOG" "Subscription URLs must use HTTPS."; _download_failed=1; break ;;
+      *) _download_reason="subscription URLs must use HTTPS"; _download_failed=1; break ;;
     esac
     # Only allow URLs built from safe characters. The URL is quoted as well, so
     # it cannot become a downloader option or shell expression.
     case "$_url" in
-      *[!a-zA-Z0-9:/._?=\&%~+#@,-]*) log_msg "$CONTROL_LOG" "Skipping unsafe subscription URL."; _download_failed=1; break ;;
+      *[!a-zA-Z0-9:/._?=\&%~+#@,-]*) _download_reason="a subscription URL contains unsafe characters"; _download_failed=1; break ;;
     esac
     _i=$((_i + 1))
     if ! download_file "$_url" "$_download_file" || [ ! -s "$_download_file" ]; then
-      log_msg "$CONTROL_LOG" "Failed to download subscription $_i."
+      _download_reason="subscription $_i could not be downloaded"
       _download_failed=1
       break
     fi
@@ -3842,24 +3993,38 @@ apply_subscriptions() {
     _subs_total=$((_subs_total + _download_size))
     if [ "$_download_size" -gt "$SUBSCRIPTION_DOWNLOAD_MAX_BYTES" ] \
       || [ "$_subs_total" -gt "$SUBSCRIPTION_TOTAL_MAX_BYTES" ]; then
-      log_msg "$CONTROL_LOG" "Subscription $_i exceeds the individual or cumulative download size limit."
+      _download_reason="subscription $_i exceeds the individual or cumulative download size limit"
       _download_failed=1
       break
     fi
+    _subs_rules=0
     if ! printf '# subscription-%d: %s\n' "$_i" "$_url" >> "$_generated_file" \
-      || ! awk '{ sub(/\r$/, ""); if ($0 !~ /^[[:space:]]*($|#|!)/) print }' \
-        "$_download_file" >> "$_generated_file" \
-      || ! subscription_file_within_limit "$_generated_file" "$SUBSCRIPTION_GENERATED_MAX_BYTES"; then
+      || ! normalize_subscription_list "$_download_file" "$_counts_file" >> "$_generated_file" \
+      || ! read -r _subs_rules _subs_duplicates _subs_unsupported < "$_counts_file"; then
+      _download_reason="subscription $_i could not be converted"
       _download_failed=1
       break
     fi
+    if [ "$_subs_rules" -eq 0 ]; then
+      _download_reason="subscription $_i has no usable rules (expected a hosts, Adblock domain or plain domain list)"
+      _download_failed=1
+      break
+    fi
+    if ! subscription_file_within_limit "$_generated_file" "$SUBSCRIPTION_GENERATED_MAX_BYTES"; then
+      _download_reason="the converted subscriptions exceed the size limit"
+      _download_failed=1
+      break
+    fi
+    _subs_summary="${_subs_summary}Subscription $_i: $_subs_rules rules, $_subs_duplicates duplicates, $_subs_unsupported unsupported lines skipped.
+"
   done < "$_pairs_file"
-  rm -f "$_pairs_file" "$_download_file"
+  rm -f "$_pairs_file" "$_download_file" "$_counts_file"
 
   if [ "$_download_failed" -ne 0 ]; then
     rm -f "$_subs_backup"
     rm -f "$_generated_file" "$_user_file" "$_final_file"
-    echo "Failed to apply subscriptions; the previous blocklist was kept."
+    log_msg "$CONTROL_LOG" "Subscriptions not applied: $_download_reason."
+    echo "Failed to apply subscriptions; the previous blocklist was kept. Reason: $_download_reason."
     return 1
   fi
   if ! printf '%s\n' "$_end_marker" >> "$_generated_file" \
@@ -3910,7 +4075,8 @@ apply_subscriptions() {
   _count=$(awk '$0 !~ /^[[:space:]]*($|#)/ { count++ } END { print count + 0 }' "$_merged" 2>/dev/null)
   _count=${_count:-0}
   if [ "$_subs_was_running" -eq 1 ]; then
-    if ! restart_service >/dev/null 2>&1; then
+    if ! restart_service >> "$CONTROL_LOG" 2>&1; then
+      log_msg "$CONTROL_LOG" "Subscriptions not applied: the service did not restart with the new blocklist."
       if secure_config_temp_valid "$_subs_backup" "$_subs_backup_identity" "$(managed_config_mode)" \
         && mv -f "$_subs_backup" "$_merged"; then
         if start_service >> "$CONTROL_LOG" 2>&1; then
@@ -3929,6 +4095,7 @@ apply_subscriptions() {
   fi
   rm -f "$_subs_backup"
   log_msg "$CONTROL_LOG" "Subscriptions applied: $_count active entries in blocked-names.txt"
+  printf '%s' "$_subs_summary"
   echo "Subscriptions applied. Total entries: $_count"
 }
 
@@ -4185,6 +4352,7 @@ case "$ACTION" in
   set-dns-mode) set_dns_mode "$@" ;;
   service-state) service_state ;;
   probe-upstream) probe_upstream ;;
+  check-ipv6-dns) check_ipv6_dns ;;
   update) sh "$MODDIR/scripts/update-dnscrypt.sh" force ;;
   check-update) sh "$MODDIR/scripts/update-dnscrypt.sh" check ;;
   auto-update) sh "$MODDIR/scripts/update-dnscrypt.sh" auto ;;
@@ -4215,7 +4383,7 @@ case "$ACTION" in
   save-subscriptions-b64) save_subscriptions_b64 "$@" ;;
   apply-subscriptions) apply_subscriptions ;;
   *)
-    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
+    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|check-ipv6-dns|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
     exit 1
     ;;
 esac

@@ -112,6 +112,7 @@ v1.0.0 WebUI 由無依賴的 `webui/src/` 源碼建置；提交到 `webroot/` �
 | `/data/local/dnscrypt-proxy-root-runtime/config/` | Canonical TOML、四份清單及訂閱 |
 | `/data/local/dnscrypt-proxy-root-runtime/active/` | 目前 daemon generation 使用的唯讀 snapshot |
 | `/data/local/dnscrypt-proxy-root-runtime/data/` | 解析器 cache 及已設定的 query／NX logs |
+| `/data/adb/service.d/dnscrypt-proxy-root-private-dns.sh` | 只在 `strict` 關閉私人 DNS 期間存在；如果模組已停用或解除安裝，會在重新開機後還原私人 DNS，然後自行刪除 |
 
 不要直接編輯 `active/`；請使用 WebUI／後端，或以 root 小心編輯 canonical 路徑。
 
@@ -142,6 +143,10 @@ generation 及 recovery marker 會保留；任何 commit 失敗或中斷均還�
 （兩個欄位次序不限）；未知／重複欄位、經跳脫或不安全的 URL，以及錯誤型別的布林值都會被拒絕。
 一般多行 JSON 空白可以使用。
 
+支援的清單格式：hosts 檔案、Adblock／AdGuard 域名規則（`||example.com^`）、純域名清單，以及 dnscrypt-proxy
+本身的精確與萬用字元規則。其他語法會略過，並在結果中計數；完全沒有可用規則的清單會被拒絕，並保留原有封鎖清單。
+如果同一清單已封鎖上層域名，Adblock 例外規則無法單獨放行其子域名，請改為把該名稱加入 allowed-names 清單。
+
 升級或大幅修改前請先備份；不要把 PID、鎖、active snapshot 或日誌等 transient 檔放入設定備份。
 
 ## 更新 dnscrypt-proxy
@@ -162,7 +167,7 @@ sh "$DPR_CTL" update
 
 - `strict` 主要控制一般 Do53，不能保證攔截 App 自有 DoH／DoT、所有 VPN DNS 路徑或其他 namespace。
 - strict 封鎖 IPv6 Do53，而不是重導向到 IPv6 listener；這與回答 AAAA 或使用 IPv6 上游不同。
-  IPv6-only 網絡仍需實機驗收。
+  如果網絡只提供 IPv6 DNS，strict 下的 App 會查不到域名；模組會偵測並顯示 `ipv6_dns_blocked`。
 - 啟動／恢復先移除舊政策，待本機 DNS 預檢成功才加上 strict 規則；該期間刻意 fail-open。
 - 預設範本開啟 query log，供統計及抽樣路徑檢查。分享前請檢查域名資料。解析器 `require_nolog`
   是伺服器篩選條件，不代表本機沒有 query log。

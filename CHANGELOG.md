@@ -2,6 +2,62 @@
 
 ## Unreleased
 
+### Additions
+
+- Export the logs from the WebUI. The new button on the Logs page saves the current status and up to
+  2,000 lines of each log as one text file in the Download folder.
+- Refresh the Logs page automatically. While its new switch is on and the page is open, the logs are
+  read again every 5 seconds, also while the service restarts. The WebUI remembers the switch.
+
+### Fixes
+
+- Convert subscriptions to rules dnscrypt-proxy understands. Hosts files and Adblock lists used to be
+  copied unchanged, so they were reported as applied but blocked nothing. Hosts files, Adblock domain
+  rules, plain domains, and native exact/wildcard rules now work; other lines are skipped and counted,
+  and a list without usable rules is rejected with a reason. **Apply existing subscriptions once more
+  after upgrading.**
+- Raise the size limit of a single subscription from 10 MiB to 32 MiB, the unchanged combined limit.
+  Large public lists such as HaGeZi's full Threat Intelligence Feeds (15 to 18 MB) were rejected.
+- Make **Download & merge** use the subscriptions shown on the page. It only read saved ones, so
+  without **Save** first it ignored what was typed and still reported success. It now saves them
+  itself, and the result stays below the button instead of disappearing after a few seconds. If the
+  service cannot restart with the new list, `control.log` says why.
+- Save, export, and restore large lists. A list of more than about 95 KB could not be saved in the
+  WebUI, exported, or restored, because Linux allows only 128 KiB in one argument. A subscription
+  easily makes a list that large. Restoring one would also have taken Android's `sed` hours. This now
+  works for lists of up to about 8 MB.
+- Restore Android Private DNS when the device reboots right after the module is disabled or
+  uninstalled. A script in `/data/adb/service.d`, present only while `strict` keeps Private DNS off,
+  now does this after boot. Such an uninstall no longer leaves the runtime directory and its query
+  logs behind either.
+- Stop setting `route_localnet=1` in `strict`. Redirecting the device's own DNS queries does not need
+  it, and it let other machines on the same network reach services that listen on `127.0.0.1` only.
+- Wait for the xtables lock instead of failing when Android is changing the firewall. A failed
+  `iptables` call no longer counts as "no rules": stopping used to report success, leave the redirect
+  rules behind, and cut off DNS. If the firewall cannot be used, the service now keeps running and
+  says so, and an interrupted cleanup can be completed by stopping again.
+- Report a network that only offers IPv6 DNS servers. `strict` blocks IPv6 DNS, so apps cannot
+  resolve anything there, yet the module used to show `healthy`. It now shows `ipv6_dns_blocked`,
+  explains the problem in the WebUI, and sends one notification. IPv6 DNS stays blocked.
+- Start faster after a reboot on phones with many running processes. While dnscrypt-proxy was not
+  running yet, each check for it started several tools for every process on the device. On a phone
+  with 1,200 processes the service was still starting 98 seconds after a reboot, and the WebUI stayed
+  black until its first check was done. Such a check now takes a fraction of a second.
+- Keep the WebUI responsive while a command runs; every tap used to freeze the page until the command
+  finished. Command output also reaches the page unchanged now in managers that pass it through a
+  `javascript:` URL, which decodes text such as `%41` and has a size limit.
+- Show the result of the DNS diagnostics on systems that have `nslookup`. Its output contains tabs,
+  which made the answer of the backend invalid JSON, so the page only showed a short error message.
+- List the service log once. The Logs page repeated it as `dnscrypt-proxy.log`.
+- Show the installed module version in the WebUI instead of a fixed `v1.0.0`.
+
+### Releases
+
+- Keep automatic releases working after the first one. The release check only accepted v1.0.0, so
+  every test run after the next release would have failed; it now reads the version from
+  `module.prop`. Entries listed as unreleased move to the new version, and an Ubuntu mirror that is
+  briefly unreachable no longer stops a release.
+
 ## v1.0.0 (2026-10-01)
 
 > **Device-evidence boundary:** v1.0.0 is the first stable line with published physical-device

@@ -155,6 +155,7 @@ enforcement to the root backend.
 | `/data/local/dnscrypt-proxy-root-runtime/config/` | Canonical TOML, four managed lists, and subscriptions |
 | `/data/local/dnscrypt-proxy-root-runtime/active/` | Read-only snapshot used by the current daemon generation |
 | `/data/local/dnscrypt-proxy-root-runtime/data/` | Resolver cache and configured query/NX logs |
+| `/data/adb/service.d/dnscrypt-proxy-root-private-dns.sh` | Present only while `strict` keeps Private DNS off; restores it after a reboot if the module was disabled or removed, then deletes itself |
 
 Do not edit `active/`. Use the WebUI/backend or carefully edit the canonical location as root.
 
@@ -194,6 +195,12 @@ Subscriptions use a strict JSON array. Every entry must contain exactly an HTTPS
 `enabled` boolean (either field order is accepted); unknown fields, duplicate fields, escaped or
 unsafe URLs, and mistyped booleans are rejected. Ordinary multiline JSON whitespace is accepted.
 
+Supported list formats are hosts files, Adblock/AdGuard domain rules (`||example.com^`), plain domain
+lists, and dnscrypt-proxy's own exact and wildcard rules. Other syntax is skipped and counted in the
+result; a list without any usable rule is rejected and the previous blocklist is kept. An Adblock
+exception cannot release a subdomain while the same list blocks its parent domain. Add such a name to
+the allowed-names list instead.
+
 Back up before upgrades or major edits. Do not include transient PID, lock, active-snapshot, or log
 files in a configuration backup.
 
@@ -218,7 +225,8 @@ sh "$DPR_CTL" update
 - `strict` primarily governs ordinary Do53. It does not guarantee interception of app-owned DoH/DoT,
   every VPN DNS path, or every network namespace.
 - Strict mode blocks IPv6 Do53 rather than redirecting it to an IPv6 listener. That is separate from
-  returning AAAA records or using an IPv6 upstream. IPv6-only networks require device testing.
+  returning AAAA records or using an IPv6 upstream. On a network that only offers IPv6 DNS servers,
+  apps cannot resolve names in strict; the module detects this and reports `ipv6_dns_blocked`.
 - Startup/recovery removes old policy before local readiness and adds strict policy only after the
   bounded preflight succeeds. That interval is deliberately fail-open.
 - Query logging is enabled in the default template for statistics and sampled route checks. Inspect
@@ -253,7 +261,7 @@ Useful repository checks:
 ```sh
 node webui/build.mjs --check
 node tests/test-webui-bridge.js
-node tests/test-v100-release.js
+node tests/test-release.js
 env DNSCRYPT_UPDATE_INTERVAL_SECONDS=0 TEST_SHELL_KIND=dash dash tests/test-update-dnscrypt.sh
 env TEST_SHELL_KIND=dash dash tests/test-dnscrypt-control.sh
 env DNSCRYPT_UPDATE_INTERVAL_SECONDS=0 TEST_SHELL_KIND=busybox-ash busybox ash tests/test-update-dnscrypt.sh

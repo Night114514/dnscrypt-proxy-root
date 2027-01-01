@@ -41,7 +41,6 @@ HOST_MV=$(find_host_tool mv 2>/dev/null || true)
 HOST_NODE=$(find_host_tool node 2>/dev/null || true)
 HOST_TOUCH=$(find_host_tool touch 2>/dev/null || true)
 HOST_TR=$(find_host_tool tr 2>/dev/null || true)
-HOST_TRUE=$(find_host_tool true 2>/dev/null || true)
 HOST_READLINK=$(find_host_tool readlink 2>/dev/null || true)
 HOST_SLEEP=$(find_host_tool sleep 2>/dev/null || true)
 HOST_CMP=$(find_host_tool cmp 2>/dev/null || true)
@@ -52,7 +51,7 @@ HOST_CHMOD=$(find_host_tool chmod 2>/dev/null || true)
 HOST_FLOCK=$(find_host_tool flock 2>/dev/null || true)
 TEST_SHELL_KIND=${TEST_SHELL_KIND:-sh}
 
-for required_tool in "$HOST_ENV" "$HOST_BASE64" "$HOST_CP" "$HOST_MV" "$HOST_NODE" "$HOST_TOUCH" "$HOST_TR" "$HOST_TRUE" "$HOST_READLINK" "$HOST_SLEEP" "$HOST_CMP" "$HOST_MKTEMP" "$HOST_KILL" "$HOST_STAT" "$HOST_CHMOD" "$HOST_FLOCK"; do
+for required_tool in "$HOST_ENV" "$HOST_BASE64" "$HOST_CP" "$HOST_MV" "$HOST_NODE" "$HOST_TOUCH" "$HOST_TR" "$HOST_READLINK" "$HOST_SLEEP" "$HOST_CMP" "$HOST_MKTEMP" "$HOST_KILL" "$HOST_STAT" "$HOST_CHMOD" "$HOST_FLOCK"; do
   [ -n "$required_tool" ] || {
     echo "A required host test tool is missing." >&2
     exit 2
@@ -147,6 +146,14 @@ install_mock() {
   chmod 0755 "$TOOL_BIN/$target_name"
 }
 
+# Shortens every wait to 100 ms. It must not return at once: the scripts count
+# their attempts, so an instant sleep turns a limit of several seconds into a few
+# milliseconds and fails whenever a process starts slowly.
+install_short_sleep() {
+  printf '#!/bin/sh\nexec "%s" 0.1\n' "$HOST_SLEEP" > "$TOOL_BIN/sleep"
+  chmod 0755 "$TOOL_BIN/sleep"
+}
+
 setup_fixture() {
   unset MOCK_DAEMON_LIVE_COUNT
   PROTOCOL_COUNT_DAEMON=0
@@ -175,6 +182,7 @@ setup_fixture() {
   MOCK_FLOCK_STATE="$CURRENT_CASE_DIR/flock-state"
   MOCK_MANAGED_FIREWALL_POLICY=absent
   MOCK_FOREIGN_IPV6_REJECTS=absent
+  MOCK_XTABLES_LOCK=free
   MOCK_PRIVATE_DNS_MODE=opportunistic
   MOCK_PRIVATE_DNS_SPECIFIER=null
   MOCK_PRIVATE_DNS_MODE_FILE="$CURRENT_CASE_DIR/private-dns-mode"
@@ -209,6 +217,7 @@ setup_fixture() {
   DNSCRYPT_RUNTIME_TEST_MODE=1
   DNSCRYPT_PROC_ROOT="$CURRENT_CASE_DIR/proc"
   DNSCRYPT_PROC_SYS_ROOT="$CURRENT_CASE_DIR/proc-sys"
+  DNSCRYPT_SERVICE_D_DIR="$CURRENT_CASE_DIR/service.d"
   BUSYBOX_PRELUDE="$MODULE_DIR/scripts/busybox-prelude.sh"
   BUSYBOX_CONTROL_SCRIPT="$MODULE_DIR/scripts/dnscrypt-control-busybox.sh"
 
@@ -224,6 +233,7 @@ setup_fixture() {
   sed 's/\r$//' "$ROOT_DIR/scripts/common.sh" > "$MODULE_DIR/scripts/common.sh"
   sed 's/\r$//' "$ROOT_DIR/scripts/dnscrypt-control.sh" > "$MODULE_DIR/scripts/dnscrypt-control.sh"
   sed 's/\r$//' "$ROOT_DIR/scripts/watchdog.sh" > "$MODULE_DIR/scripts/watchdog.sh"
+  sed 's/\r$//' "$ROOT_DIR/scripts/private-dns-guard.sh" > "$MODULE_DIR/scripts/private-dns-guard.sh"
   sed 's/\r$//' "$ROOT_DIR/config/dnscrypt-proxy.toml" > "$MODULE_DIR/config/dnscrypt-proxy.toml"
   chmod 0700 "$MODULE_DIR/config"
   chmod 0700 "$MODULE_DIR/data"
@@ -254,8 +264,7 @@ setup_fixture() {
   install_mock dnscrypt-control-stat stat
   install_mock dnscrypt-control-chmod chmod
   install_mock dnscrypt-control-chown chown
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   install_mock dnscrypt-control-busybox busybox-mock
   cp "$TOOL_BIN/busybox-mock" "$TOOL_BIN/busybox"
   install_mock dnscrypt-control-nslookup nslookup
@@ -287,7 +296,7 @@ setup_fixture() {
   export MOCK_HOST_SLEEP MOCK_HOST_SH MODULE_DIR
   export MOCK_FLOCK_FAILURES MOCK_FLOCK_STATE
   export MOCK_MANAGED_FIREWALL_POLICY MOCK_FOREIGN_IPV6_REJECTS MOCK_FIREWALL_STATEFUL
-  export MOCK_MANAGED_FIREWALL_POLICY_FILE
+  export MOCK_MANAGED_FIREWALL_POLICY_FILE MOCK_XTABLES_LOCK
   export MOCK_PRIVATE_DNS_MODE MOCK_PRIVATE_DNS_SPECIFIER MOCK_SETTINGS_FAIL_MODE_PUT
   export MOCK_SETTINGS_FAIL_MODE_PUT_VALUE
   export MOCK_PRIVATE_DNS_MODE_FILE MOCK_PRIVATE_DNS_SPECIFIER_FILE
@@ -301,7 +310,7 @@ setup_fixture() {
   export MOCK_RUNTIME_PARENT_UID MOCK_RUNTIME_PARENT_GID MOCK_RUNTIME_PARENT_MODE
   export MOCK_CHMOD_STATE MOCK_CHOWN_STATE MOCK_CHMOD_SHUTDOWN_PATH
   export DNSCRYPT_RUNTIME_ROOT DNSCRYPT_RUNTIME_TEST_MODE
-  export DNSCRYPT_PROC_ROOT DNSCRYPT_PROC_SYS_ROOT
+  export DNSCRYPT_PROC_ROOT DNSCRYPT_PROC_SYS_ROOT DNSCRYPT_SERVICE_D_DIR
 }
 
 cleanup_fixture() {
@@ -457,6 +466,43 @@ test_busybox_base64_fallback_and_empty_import() {
     "decode did not exercise the BusyBox fallback" || return 1
   assert_file_contains "$MOCK_CALL_LOG" 'busybox base64 ' \
     "encode did not exercise the BusyBox fallback"
+}
+
+test_large_lists_can_be_saved_exported_and_imported() {
+  # An argument holds at most 128 KiB, also that of printf, which is no builtin in
+  # Android's shell.
+  sed 's/\r$//' "$MOCK_SOURCE_DIR/dnscrypt-control-daemon" > "$MODULE_DIR/bin/dnscrypt-proxy"
+  chmod 0755 "$MODULE_DIR/bin/dnscrypt-proxy"
+  large_list="$CURRENT_CASE_DIR/large-list.txt"
+  backup="$CURRENT_CASE_DIR/backup.json"
+  awk 'BEGIN { for (i = 0; i < 20000; i++) printf "host%d.ads.example\n", i }' > "$large_list"
+  output=$(host_b64_file "$large_list" | run_control save-list-b64 blocked-names - 2>&1)
+  status=$?
+  assert_eq 0 "$status" "a large list was not saved: $output" || return 1
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "a large list was changed while saving it" || return 1
+
+  run_control export-config > "$backup" 2> "$CURRENT_CASE_DIR/export.log"
+  status=$?
+  assert_eq 0 "$status" \
+    "a large list was not exported: $(head -c 300 "$CURRENT_CASE_DIR/export.log")" || return 1
+  printf 'other.example\n' > "$MODULE_DIR/config/blocked-names.txt"
+  output=$(host_b64_file "$backup" | run_control import-config-b64 - 2>&1)
+  status=$?
+  assert_eq 0 "$status" "a backup with a large list was not imported: $output" || return 1
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "the backup did not bring back the large list" || return 1
+
+  # Nothing on stdin means that the payload was lost, not that the list is empty.
+  for payload_action in save-list-b64 save-config-b64 import-config-b64 save-subscriptions-b64; do
+    set -- "$payload_action" -
+    [ "$payload_action" != save-list-b64 ] || set -- save-list-b64 blocked-names -
+    output=$(run_control "$@" 2>&1 < /dev/null)
+    status=$?
+    [ "$status" -ne 0 ] || fail "$payload_action accepted a lost payload" || return 1
+  done
+  cmp -s "$large_list" "$MODULE_DIR/config/blocked-names.txt" \
+    || fail "a lost payload changed the large list"
 }
 
 test_save_list_b64_is_exact_atomic_and_fail_closed() {
@@ -960,6 +1006,84 @@ test_subscription_section_replacement_and_failure_rollback() {
     "subscription download did not exercise BusyBox wget fallback"
 }
 
+# Prints the rules between the managed markers without comment lines.
+managed_subscription_rules() {
+  sed -n '/^## BEGIN dnscrypt-proxy-root managed subscriptions$/,/^## END dnscrypt-proxy-root managed subscriptions$/p' \
+    "$MODULE_DIR/config/blocked-names.txt" | grep -v '^#'
+}
+
+test_subscription_formats_become_blocking_rules() {
+  printf '%s\n' '[{"url":"https://lists.example/mixed.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  {
+    printf '\357\273\277[Adblock Plus 2.0]\r\n'
+    printf '%s\r\n' '! Title: mixed list' '# hosts comment' '' \
+      '127.0.0.1 localhost' '::1 ip6-localhost' '0.0.0.0 0.0.0.0' \
+      '0.0.0.0 hosts-v4.example' ':: hosts-v4.example' \
+      '127.0.0.1	hosts-a.example hosts-b.example # two names' \
+      '140.82.112.3 mapped.example' \
+      '||adblock.example^' '||Important.Example^$important' '||zip^' \
+      '||third-party.example^$third-party' '||path.example/ads^' '||ads*.wild.example^' \
+      '||removed.example^' '||sub.removed.example^' '@@||removed.example^' \
+      '||disabled.example^' '||disabled.example^$badfilter' \
+      '/^ads[0-9]+\./' 'regex: `^ads[0-9`' 'page.example##.banner' \
+      'plain.example' 'plain.example' '*.wildcard.example' '.dotted.example' \
+      '=exact.example' 'tracker[0-9].example' 'ads.*' '*.*' 'open[0-9.example' \
+      'not a rule' 'word'
+  } > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  status=$?
+  assert_eq 0 "$status" "mixed subscription was not applied: $output" || return 1
+  expected=$(printf '%s\n' hosts-v4.example hosts-a.example hosts-b.example \
+    adblock.example important.example zip plain.example wildcard.example dotted.example \
+    '=exact.example' 'tracker[0-9].example' 'ads.*')
+  assert_eq "$expected" "$(managed_subscription_rules)" \
+    'subscription formats were not converted to dnscrypt-proxy rules' || return 1
+  assert_contains "$output" 'Subscription 1: 12 rules' 'converted rule count is not reported' || return 1
+  assert_contains "$output" 'unsupported lines skipped' 'skipped lines are not reported'
+}
+
+test_subscription_exceptions_and_priorities() {
+  printf '%s\n' '[{"url":"https://lists.example/exceptions.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  # An ordinary exception does not release an important rule. "badfilter" disables
+  # one Adblock rule, not the hosts entry for the same name. No blocklist rule can
+  # release a name below a blocked one, so that exception counts as skipped.
+  printf '%s\n' \
+    '||forced.example^' '||forced.example^$important' '@@||forced.example^' \
+    '||released.example^$important' '@@||released.example^$important' \
+    '||kept.example^' '||kept.example^$badfilter' '0.0.0.0 kept.example' \
+    '||parent.example^' '@@||child.parent.example^' > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  assert_eq 0 "$?" "a subscription with exceptions was not applied: $output" || return 1
+  assert_eq "$(printf '%s\n' forced.example kept.example parent.example)" \
+    "$(managed_subscription_rules)" 'exceptions released the wrong names' || return 1
+  assert_contains "$output" 'Subscription 1: 3 rules, 0 duplicates, 1 unsupported lines skipped.' \
+    'the exception below a blocked name is not reported'
+}
+
+test_subscription_without_usable_rules_is_rejected() {
+  printf '%s\n' 'manual.example' > "$MODULE_DIR/config/blocked-names.txt"
+  cp "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/old-list"
+  printf '%s\n' '[{"url":"https://lists.example/page.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  printf '%s\n' '<!DOCTYPE html>' '<html><body>' 'Please sign in' '</body></html>' \
+    > "$MOCK_SUBSCRIPTION_PAYLOAD"
+
+  output=$(run_control apply-subscriptions 2>&1)
+  status=$?
+  [ "$status" -ne 0 ] || fail 'a list without usable rules was reported as applied' || return 1
+  assert_contains "$output" 'previous blocklist was kept' 'rejection does not say the old list is kept' || return 1
+  assert_contains "$output" 'subscription 1 has no usable rules' 'rejection reason is missing' || return 1
+  "$HOST_CMP" -s "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/old-list" \
+    || fail 'a rejected list changed the canonical blocklist'
+}
+
 test_dynamic_nx_log_path_and_disabled_nx_log() {
   config_file="$MODULE_DIR/config/dnscrypt-proxy.toml"
   printf '%s\n' \
@@ -1024,6 +1148,10 @@ test_dns_test_uses_one_bounded_local_and_direct_query() {
     "DNS diagnostic did not return the requested domain" || return 1
   assert_contains "$output" '"latency_ms":' \
     "DNS diagnostic omitted latency" || return 1
+  DNS_TEST_JSON=$output "$HOST_NODE" -e 'JSON.parse(process.env.DNS_TEST_JSON)' 2>/dev/null ||
+    fail "DNS diagnostic is not valid JSON: $output" || return 1
+  assert_contains "$output" '"direct":"Server:  9.9.9.9|Address: 9.9.9.9:53"' \
+    "DNS diagnostic lost the answer of the named destination" || return 1
   assert_eq 1 "$(grep -c '^daemon-resolve-config ' "$MOCK_CALL_LOG")" \
     "DNS diagnostic ran the local resolver more than once" || return 1
   assert_eq 1 "$(grep -c '^su 3003 -c ' "$MOCK_CALL_LOG")" \
@@ -1707,6 +1835,18 @@ test_runtime_private_umask_fresh_files() {
   assert_protocol_resolver_count 175
 }
 
+test_status_reports_the_module_version() {
+  printf '%s\n' id=dnscrypt-proxy-root version=v9.8.7 versionCode=1 > "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":"v9.8.7"' 'status omits the module.prop version' || return 1
+  printf '%s\n' 'version=v1"<b>' > "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":""' 'status exposes a malformed version' || return 1
+  rm -f "$MODULE_DIR/module.prop"
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"module_version":""' 'status fails without module.prop'
+}
+
 test_runtime_private_normalization_trusted_files() {
   for private_file in logs/service.log logs/control.log logs/update.log \
     run/dnscrypt-proxy.pid run/control.lock run/runtime-tree.lock run/update.lock \
@@ -2030,9 +2170,12 @@ test_log_readers_reject_symlinks_and_unbounded_paths() {
   printf '%s\n' 'root-log-secret-value' > "$secret_file"
   ln -s "$secret_file" "$MODULE_DIR/data/query-link.log"
 
+  echo 'line of the service log' >> "$MODULE_DIR/logs/service.log"
   output=$(run_control logs 999999999 2>&1)
   status=$?
   assert_eq 0 "$status" "logs command failed while refusing a symlink: $output" || return 1
+  assert_eq 1 "$(printf '%s\n' "$output" | grep -c 'line of the service log')" \
+    "the service log was not listed exactly once" || return 1
   case "$output" in
     *root-log-secret-value*) fail "logs followed an attacker-controlled symlink"; return 1 ;;
   esac
@@ -2085,6 +2228,16 @@ run_private_dns_state_validation() {
         '. "$1"; private_dns_state_valid "$2"' lifecycle \
         "$MODULE_DIR/scripts/common.sh" "$state_file"
       ;;
+  esac
+}
+
+# Runs a script of the fixture module, or a script it left in service.d.
+run_module_script() {
+  case "$TEST_SHELL_KIND" in
+    sh) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_SH" "$@" ;;
+    dash) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_DASH" "$@" ;;
+    mksh) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_MKSH" "$@" ;;
+    busybox-ash) "$HOST_ENV" PATH="$TOOL_BIN" "$HOST_BUSYBOX" ash "$@" ;;
   esac
 }
 
@@ -2588,6 +2741,41 @@ test_config_root_open_paths_are_restricted_before_check() {
     fail "a config without user_name reached dnscrypt-proxy -check"
     return 1
   fi
+}
+
+# How many processes the command starts, counted by the kernel.
+processes_started_by() {
+  _started_before=$(awk '/^processes / { print $2 }' /proc/stat)
+  "$@" >/dev/null 2>&1
+  echo $(($(awk '/^processes / { print $2 }' /proc/stat) - _started_before))
+}
+
+test_process_lookup_cost_is_independent_of_other_processes() {
+  status_cost=$(processes_started_by run_control status)
+  watchdog_cost=$(processes_started_by run_common_probe watchdog_pid)
+
+  # A phone runs over a thousand processes, and neither PID file exists while the
+  # service starts after a reboot.
+  set --
+  other_pid=9000001
+  while [ "$other_pid" -le 9000400 ]; do
+    set -- "$@" "$DNSCRYPT_PROC_ROOT/$other_pid"
+    other_pid=$((other_pid + 1))
+  done
+  mkdir "$@" || return 1
+  for proc_dir in "$@"; do printf 'com.example.app\0' > "$proc_dir/cmdline"; done
+
+  status_cost=$(($(processes_started_by run_control status) - status_cost))
+  watchdog_cost=$(($(processes_started_by run_common_probe watchdog_pid) - watchdog_cost))
+  [ "$status_cost" -lt 200 ] \
+    || fail "status started $status_cost more processes because 400 others exist" || return 1
+  [ "$watchdog_cost" -lt 200 ] \
+    || fail "the watchdog lookup started $watchdog_cost more processes because 400 others exist" || return 1
+
+  # The lookup must still find a watchdog whose PID file was never written.
+  mkdir -p "$DNSCRYPT_PROC_ROOT/$$"
+  printf 'sh\0%s\0' "$MODULE_DIR/scripts/watchdog.sh" > "$DNSCRYPT_PROC_ROOT/$$/cmdline"
+  assert_eq "$$" "$(run_common_probe watchdog_pid)" 'an untracked watchdog was not found'
 }
 
 test_dnscrypt_pid_requires_exact_daemon_argv() {
@@ -3132,8 +3320,7 @@ test_config_check_pid_reuse_is_not_sigkilled() {
 
   output=$(run_control start 2>&1)
   status=$?
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   [ "$status" -ne 0 ] || fail "timed-out config check was reported successful" || return 1
   assert_contains "$output" 'source_cache_unavailable' \
     "timed-out config check was not classified" || return 1
@@ -3300,8 +3487,7 @@ test_quick_mode_rewrite_is_scoped_atomic_and_fail_closed() {
       "$MOCK_DAEMON_START_MODE changed the live TOML" || return 1
     rm -f "$MODULE_DIR/state/shutdown-requested"
   done
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HOST_TRUE" > "$TOOL_BIN/sleep"
-  chmod 0755 "$TOOL_BIN/sleep"
+  install_short_sleep
   MOCK_DAEMON_START_MODE=success
   unset DNSCRYPT_CONFIG_CHECK_TIMEOUT_SECONDS
   export MOCK_DAEMON_START_MODE
@@ -3491,6 +3677,288 @@ test_private_dns_state_validation_is_fail_closed() {
   fi
 }
 
+# Prints "<mode> <specifier>" as Android currently has them.
+private_dns_setting() {
+  printf '%s %s\n' "$(cat "$MOCK_PRIVATE_DNS_MODE_FILE")" "$(cat "$MOCK_PRIVATE_DNS_SPECIFIER_FILE")"
+}
+
+setup_live_strict_fixture() {
+  private_dns_guard="$DNSCRYPT_SERVICE_D_DIR/dnscrypt-proxy-root-private-dns.sh"
+  printf '#!/bin/sh\n[ "${1:-}" != sys.boot_completed ] || echo 1\n' > "$TOOL_BIN/getprop"
+  chmod 0755 "$TOOL_BIN/getprop"
+  printf '%s\n' hostname > "$MOCK_PRIVATE_DNS_MODE_FILE"
+  printf '%s\n' dns.example > "$MOCK_PRIVATE_DNS_SPECIFIER_FILE"
+  MOCK_FIREWALL_STATEFUL=1
+  export MOCK_FIREWALL_STATEFUL
+  setup_ready_daemon_fixture
+  output=$(run_control set-dns-mode strict 2>&1)
+  status=$?
+  assert_eq 0 "$status" "strict could not be enabled: $output" || return 1
+  assert_eq 'off dns.example' "$(private_dns_setting)" "strict did not turn Private DNS off" || return 1
+  [ -x "$private_dns_guard" ] || fail "strict did not install the Private DNS boot guard"
+}
+
+# Drops what a reboot does not keep: processes, firewall rules and the boot ID.
+simulate_reboot() {
+  rm -rf "${DNSCRYPT_PROC_ROOT:?}/$$" "$MODULE_DIR/run/dnscrypt-proxy.pid"
+  printf '%s\n' absent > "$MOCK_MANAGED_FIREWALL_POLICY_FILE"
+  printf '%s\n' next-boot-id > "$DNSCRYPT_PROC_SYS_ROOT/kernel/random/boot_id"
+}
+
+test_private_dns_guard_covers_a_quick_reboot_after_disable() {
+  setup_live_strict_fixture || return 1
+
+  run_module_script "$private_dns_guard" || fail "the guard failed while the module is enabled" || return 1
+  assert_eq 'off dns.example' "$(private_dns_setting)" "the guard interfered with an enabled module" || return 1
+  [ -x "$private_dns_guard" ] || fail "the guard removed itself while strict still needs it" || return 1
+
+  : > "$MODULE_DIR/disable"
+  run_module_script "$private_dns_guard" || fail "the guard failed for a disabled module" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" \
+    "Private DNS stayed off after disabling the module and rebooting" || return 1
+  assert_not_exists "$MODULE_DIR/state/private-dns.state" "the guard kept a stale rollback state" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself" || return 1
+
+  # A setting the user has changed in the meantime wins.
+  rm -f "$MODULE_DIR/disable"
+  run_control set-dns-mode upstream_only >/dev/null 2>&1 \
+    && run_control set-dns-mode strict >/dev/null 2>&1 \
+    && [ -x "$private_dns_guard" ] || fail "strict could not be enabled again" || return 1
+  : > "$MODULE_DIR/disable"
+  printf '%s\n' opportunistic > "$MOCK_PRIVATE_DNS_MODE_FILE"
+  run_module_script "$private_dns_guard" || return 1
+  assert_eq 'opportunistic dns.example' "$(private_dns_setting)" \
+    "the guard overwrote a newer Private DNS choice" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself"
+}
+
+test_private_dns_guard_is_removed_after_ordinary_restore() {
+  setup_live_strict_fixture || return 1
+  output=$(run_control set-dns-mode upstream_only 2>&1)
+  status=$?
+  assert_eq 0 "$status" "leaving strict failed: $output" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" "leaving strict did not restore Private DNS" || return 1
+  assert_not_exists "$private_dns_guard" "the boot guard outlived the restored setting"
+}
+
+test_uninstall_at_early_boot_leaves_private_dns_to_the_guard() {
+  setup_live_strict_fixture || return 1
+  sed 's/\r$//' "$ROOT_DIR/uninstall.sh" > "$MODULE_DIR/uninstall.sh"
+  : > "$MODULE_DIR/remove"
+  simulate_reboot
+  # Root managers run uninstall.sh before Android's settings service is up.
+  cp "$TOOL_BIN/settings" "$CURRENT_CASE_DIR/settings"
+  printf '#!/bin/sh\necho "cmd: Can'"'"'t find service: settings" >&2\nexit 20\n' > "$TOOL_BIN/settings"
+
+  run_module_script "$MODULE_DIR/uninstall.sh" >/dev/null 2>&1
+  assert_not_exists "$MODULE_DIR/run" \
+    "uninstall reported incomplete cleanup only because Private DNS could not be restored yet" || return 1
+  [ -x "$private_dns_guard" ] || fail "uninstall removed the guard before Private DNS was restored" || return 1
+
+  rm -rf "$MODULE_DIR"
+  cp "$CURRENT_CASE_DIR/settings" "$TOOL_BIN/settings"
+  run_module_script "$private_dns_guard" || fail "the guard failed without the module" || return 1
+  assert_eq 'hostname dns.example' "$(private_dns_setting)" \
+    "Private DNS stayed off after uninstalling the module and rebooting" || return 1
+  assert_not_exists "$private_dns_guard" "the guard did not remove itself"
+}
+
+test_strict_leaves_route_localnet_off() {
+  setup_live_strict_fixture || return 1
+  # The kernel accepts packets for 127.0.0.0/8 from other devices once this is 1.
+  assert_eq 0 "$(cat "$DNSCRYPT_PROC_SYS_ROOT/net/ipv4/conf/all/route_localnet")" \
+    "strict exposed loopback-only services to the local network" || return 1
+  output=$(run_control status 2>&1)
+  assert_contains "$output" '"service_state":"healthy"' "strict is not healthy without route_localnet: $output"
+}
+
+test_strict_waits_for_a_busy_xtables_lock() {
+  # Android's netd holds the lock whenever it changes the firewall itself.
+  for MOCK_XTABLES_LOCK in busy busy-android7; do
+    export MOCK_XTABLES_LOCK
+    setup_live_strict_fixture || return 1
+    assert_eq present "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$MOCK_XTABLES_LOCK: strict installed no policy" || return 1
+    output=$(run_control set-dns-mode upstream_only 2>&1)
+    status=$?
+    assert_eq 0 "$status" "$MOCK_XTABLES_LOCK: strict could not be left: $output" || return 1
+    assert_eq absent "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$MOCK_XTABLES_LOCK: leaving strict left the policy behind" || return 1
+    rm -f "$MODULE_DIR/state/dns-mode.state"
+  done
+}
+
+test_stop_keeps_the_daemon_while_the_firewall_is_unavailable() {
+  setup_live_strict_fixture || return 1
+  # A separate process stands in for the daemon, because stop may really kill it.
+  "$HOST_SLEEP" 60 &
+  daemon_pid=$!
+  mv "$DNSCRYPT_PROC_ROOT/$$" "$DNSCRYPT_PROC_ROOT/$daemon_pid"
+  printf '%s\n' "$daemon_pid" > "$MODULE_DIR/run/dnscrypt-proxy.pid"
+  MOCK_XTABLES_LOCK=${1:-stuck}
+  export MOCK_XTABLES_LOCK
+
+  output=$(run_control stop 2>&1)
+  status=$?
+  kill "$daemon_pid" 2>/dev/null
+  daemon_was_running=$?
+  [ "$status" -ne 0 ] || fail "stop reported success although the redirect rules remain" || return 1
+  assert_eq 0 "$daemon_was_running" \
+    "stop killed the daemon but left the redirect rules, which cuts off DNS" || return 1
+  assert_contains "$output" 'keeps running' "stop does not say that the service still runs" || return 1
+  assert_not_exists "$MODULE_DIR/run/user_stopped" "the refused stop disabled the watchdog's recovery"
+}
+
+test_stop_keeps_the_daemon_when_the_firewall_becomes_unavailable() {
+  test_stop_keeps_the_daemon_while_the_firewall_is_unavailable stuck-at-removal
+}
+
+test_stop_never_forgets_rules_it_could_not_remove() {
+  marker="$MODULE_DIR/state/firewall-owned.state"
+  # The lock is held during the whole stop, or taken after the IPv4 chain is gone.
+  for lock_case in stuck stuck-after-ipv4; do
+    setup_live_strict_fixture || return 1
+    rm -rf "${DNSCRYPT_PROC_ROOT:?}/$$" "$MODULE_DIR/run/dnscrypt-proxy.pid"
+    MOCK_XTABLES_LOCK=$lock_case
+    export MOCK_XTABLES_LOCK
+    output=$(run_control stop 2>&1)
+    status=$?
+    [ "$status" -ne 0 ] || fail "$lock_case: stop reported success but left firewall rules behind" || return 1
+    [ -f "$marker" ] || fail "$lock_case: stop dropped the ownership marker of existing rules" || return 1
+
+    MOCK_XTABLES_LOCK=free
+    export MOCK_XTABLES_LOCK
+    rm -f "$MOCK_FIREWALL_STATE/stuck"
+    output=$(run_control stop 2>&1)
+    status=$?
+    assert_eq 0 "$status" "$lock_case: a second stop could not finish the cleanup: $output" || return 1
+    assert_not_exists "$marker" "$lock_case: the completed cleanup left the ownership marker" || return 1
+    assert_eq absent "$(cat "$MOCK_MANAGED_FIREWALL_POLICY_FILE")" \
+      "$lock_case: the completed cleanup left firewall rules" || return 1
+    rm -f "$MOCK_FIREWALL_STATE/ipv4-removed" "$MOCK_FIREWALL_STATE"/ip*tables-*
+  done
+}
+
+# Adds DNS packets to the counters of the strict rules: <IPv4> <IPv6>.
+add_dns_packets() {
+  for packet_family in "ipv4 $1" "ipv6 $2"; do
+    packet_file="$MOCK_FIREWALL_STATE/${packet_family% *}-dns-packets"
+    printf '%s\n' "$(($(cat "$packet_file" 2>/dev/null || echo 0) + ${packet_family#* }))" > "$packet_file"
+  done
+}
+
+test_strict_reports_a_network_with_only_ipv6_dns() {
+  setup_live_strict_fixture || return 1
+  link_host_tool timeout || return 1
+  MOCK_PING_LOG="$CURRENT_CASE_DIR/ping-log"
+  MOCK_NETWORK_DNS="$CURRENT_CASE_DIR/network-dns"
+  DNSCRYPT_SYSTEM_PING="$TOOL_BIN/ping"
+  export MOCK_PING_LOG MOCK_NETWORK_DNS DNSCRYPT_SYSTEM_PING
+  # Android's resolver asks the DNS servers of the current network, nobody else.
+  cat > "$TOOL_BIN/ping" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$MOCK_PING_LOG"
+for family in $(cat "$MOCK_NETWORK_DNS"); do
+  file="$MOCK_FIREWALL_STATE/$family-dns-packets"
+  printf '%s\n' "$(($(cat "$file") + 2))" > "$file"
+done
+exit 1
+EOF
+  chmod 0755 "$TOOL_BIN/ping"
+
+  # <case>:<IPv4 packets>:<IPv6 packets>:<DNS servers of the network>:<verdict>:<asks Android>
+  # The cases build on each other, like the minutes of a day.
+  for dns_case in \
+    'idle:0:0:ipv4:ok:no' \
+    'both-families:6:6:ipv6 ipv4:ok:no' \
+    'one-app-uses-ipv6:0:4:ipv4:ok:yes' \
+    'ipv6-only:0:8:ipv6:blocked:yes' \
+    'ipv6-only-and-idle:0:0:ipv6:blocked:yes' \
+    'ipv6-only-with-one-ipv4-app:3:8:ipv6:blocked:yes' \
+    'back-on-ipv4:0:0:ipv4:ok:yes' \
+    'ipv6-only-again:0:8:ipv6:blocked:yes' \
+    'no-network:0:0::ok:yes'; do
+    old_ifs=$IFS
+    IFS=:
+    # shellcheck disable=SC2086
+    set -- $dns_case
+    IFS=$old_ifs
+    : > "$MOCK_PING_LOG"
+    printf '%s\n' "$4" > "$MOCK_NETWORK_DNS"
+    add_dns_packets "$2" "$3"
+    output=$(run_control check-ipv6-dns 2>&1)
+    assert_eq "$5" "$output" "$1: wrong verdict" || return 1
+    asked=no
+    [ ! -s "$MOCK_PING_LOG" ] || asked=yes
+    assert_eq "$6" "$asked" "$1: unexpected use of Android's resolver" || return 1
+    output=$(run_control status 2>&1)
+    case "$5" in
+      ok) expected_health='"healthy":true' expected_state='"service_state":"healthy"' ;;
+      *) expected_health='"healthy":false' expected_state='"service_state":"ipv6_dns_blocked"' ;;
+    esac
+    assert_contains "$output" "$expected_health" "$1: wrong health: $output" || return 1
+    assert_contains "$output" "$expected_state" "$1: wrong state: $output" || return 1
+    assert_contains "$output" '"firewall":"strict"' "$1: strict stopped blocking IPv6 DNS" || return 1
+  done
+
+  # A verdict belongs to one set of rules. New rules start counting from zero.
+  printf '%s\n' 'zzzzzz 0 0 blocked' > "$MODULE_DIR/run/ipv6-dns.state"
+  output=$(run_control service-state 2>&1)
+  assert_eq healthy "$output" "a verdict about earlier rules was used" || return 1
+  rules_token=$(cat "$MODULE_DIR/state/firewall-owned.state")
+  printf '%s\n' "${rules_token#*:}" > "$MODULE_DIR/run/ipv6-dns.state"
+  output=$(run_control check-ipv6-dns 2>&1)
+  assert_eq ok "$output" "a damaged state file broke the check" || return 1
+
+  run_control set-dns-mode upstream_only >/dev/null 2>&1 || return 1
+  output=$(run_control check-ipv6-dns 2>&1)
+  unset DNSCRYPT_SYSTEM_PING
+  assert_eq ok "$output" "upstream_only does not block DNS"
+}
+
+test_watchdog_reports_ipv6_only_dns_without_restarting() {
+  MOCK_WATCHDOG_CALLS="$CURRENT_CASE_DIR/watchdog-calls"
+  MOCK_WATCHDOG_TICKS="$CURRENT_CASE_DIR/watchdog-ticks"
+  export MOCK_WATCHDOG_CALLS MOCK_WATCHDOG_TICKS
+  : > "$MOCK_WATCHDOG_CALLS"
+  : > "$MOCK_WATCHDOG_TICKS"
+  # Minutes 2 to 4 and 6 are spent on a network with only IPv6 DNS.
+  cat > "$MODULE_DIR/scripts/dnscrypt-control.sh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$MOCK_WATCHDOG_CALLS"
+case "$1:$(grep -c . "$MOCK_WATCHDOG_TICKS")" in
+  service-state:[2346]) echo ipv6_dns_blocked; exit 1 ;;
+  service-state:*) echo healthy ;;
+  check-ipv6-dns:[2346]) echo blocked ;;
+  check-ipv6-dns:*) echo ok ;;
+esac
+EOF
+  cat > "$TOOL_BIN/sleep" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$MOCK_WATCHDOG_TICKS"
+[ "$(grep -c . "$MOCK_WATCHDOG_TICKS")" -lt 8 ] || rm -f "$MODULE_DIR/module.prop"
+EOF
+  cat > "$TOOL_BIN/cmd" <<'EOF'
+#!/bin/sh
+printf '%s\n' "notification: $*" >> "$MOCK_WATCHDOG_CALLS"
+EOF
+  chmod 0755 "$MODULE_DIR/scripts/dnscrypt-control.sh" "$TOOL_BIN/sleep" "$TOOL_BIN/cmd"
+  : > "$MODULE_DIR/module.prop"
+  DNSCRYPT_WATCHDOG_INTERVAL_SECONDS=60
+  DNSCRYPT_WATCHDOG_TEST_SLEEP="$TOOL_BIN/sleep"
+  export DNSCRYPT_WATCHDOG_INTERVAL_SECONDS DNSCRYPT_WATCHDOG_TEST_SLEEP
+  run_module_script "$MODULE_DIR/scripts/watchdog.sh"
+  status=$?
+  unset DNSCRYPT_WATCHDOG_INTERVAL_SECONDS DNSCRYPT_WATCHDOG_TEST_SLEEP
+  assert_eq 0 "$status" "the watchdog failed" || return 1
+  assert_file_not_exact_line "$MOCK_WATCHDOG_CALLS" start \
+    "the watchdog restarted a working service because the network has no IPv4 DNS" || return 1
+  assert_eq '60 60 60 60 60 60 60 60 ' "$(tr '\n' ' ' < "$MOCK_WATCHDOG_TICKS")" \
+    "the watchdog changed its pace" || return 1
+  assert_eq 2 "$(grep -c '^notification: .*IPv6 DNS' "$MOCK_WATCHDOG_CALLS")" \
+    "each stay on such a network must be reported exactly once"
+}
+
 test_watchdog_uses_capped_backoff_and_resets() {
   watchdog_sleep_log="$CURRENT_CASE_DIR/watchdog-sleeps"
   watchdog_sleep_count="$CURRENT_CASE_DIR/watchdog-sleep-count"
@@ -3663,7 +4131,7 @@ test_webui_relative_assets_and_android_source_invariants() {
     fail "DNS mode state migration trusts the proxy-writable config directory"
     return 1
   fi
-  assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'healthy|degraded)' \
+  assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'healthy|degraded|ipv6_dns_blocked)' \
     "watchdog does not preserve locally healthy service during upstream degradation" || return 1
   assert_file_contains "$ROOT_DIR/scripts/watchdog.sh" 'probe-upstream' \
     "watchdog does not record upstream reachability separately"
@@ -3757,6 +4225,8 @@ test_subscription_restart_transaction() {
     "$HOST_CMP" -s "$blocklist" "$DNSCRYPT_RUNTIME_ROOT/active/blocked-names.txt" \
       || fail "rollback did not activate old generation" || return 1
   fi
+  assert_file_contains "$MODULE_DIR/logs/control.log" '(process_exit)' "the log does not say why the service did not restart" || return 1
+  assert_file_contains "$MODULE_DIR/logs/control.log" 'Subscriptions not applied' "the log does not say that the subscriptions were not applied" || return 1
   run_control stop >/dev/null 2>&1
 }
 
@@ -3921,12 +4391,16 @@ run_case 'backup pruning combines both filename families' test_backup_pruning_co
 run_case 'resolver whitespace is normalized and empty elements rejected' test_resolver_whitespace_and_empty_elements
 run_case 'BusyBox base64 fallback imports empty lists exactly' test_busybox_base64_fallback_and_empty_import
 run_case 'save-list-b64 is exact, atomic, and fail-closed' test_save_list_b64_is_exact_atomic_and_fail_closed
+run_case 'large lists can be saved, exported and imported' test_large_lists_can_be_saved_exported_and_imported
 run_case 'get-list reads the canonical validated list only' test_get_list_reads_only_the_canonical_validated_target
 run_case 'subscription JSON schema is strict and multiline-portable' test_subscription_schema_is_strict_and_multiline_portable
 run_case 'imports validate and transact one complete generation' test_import_schema_generation_validation_and_failure_rollback
 run_case 'save-and-apply restarts or restores the working list' test_save_list_apply_restarts_and_rolls_back_as_one_operation
 run_case 'query stats follow the official TSV fields and emit valid JSON' test_query_stats_matches_official_tsv_contract
 run_case 'subscription section replacement and failed-download rollback' test_subscription_section_replacement_and_failure_rollback
+run_case 'subscription formats become blocking rules' test_subscription_formats_become_blocking_rules
+run_case 'subscription exceptions follow Adblock priorities' test_subscription_exceptions_and_priorities
+run_case 'subscription without usable rules is rejected' test_subscription_without_usable_rules_is_rejected
 run_case 'custom and disabled nx_log paths are honored' test_dynamic_nx_log_path_and_disabled_nx_log
 run_case 'DNS diagnostics use one bounded local and direct query' test_dns_test_uses_one_bounded_local_and_direct_query
 run_case 'resolver RTTs are parsed from the real proxy logs' test_resolver_rtt_log_parsing
@@ -3957,6 +4431,7 @@ run_case 'protocol status count writer refuses an unsafe temporary file' test_pr
 run_case 'protocol status rejects symlinked service logs' test_protocol_status_rejects_unsafe_service_log
 run_case 'runtime repairs private control files under permissive inherited umask' test_runtime_private_umask_repairs_existing_service_log
 run_case 'runtime private umask protects fresh boot files' test_runtime_private_umask_fresh_files
+run_case 'status reports the module version from module.prop' test_status_reports_the_module_version
 run_case 'runtime private normalization preserves trusted file contents' test_runtime_private_normalization_trusted_files
 run_case 'runtime private normalization rejects untrusted file identities' test_runtime_private_normalization_rejects_untrusted_paths
 run_case 'runtime private normalization rejects untrusted parent directories' test_runtime_private_normalization_rejects_parent
@@ -3973,6 +4448,7 @@ run_case 'runtime executable is the installed-version authority' test_runtime_ve
 run_case 'module binary promotion precedes persistent start and rolls back' test_module_binary_is_promoted_before_persistent_start_and_rolled_back
 run_case 'pre-drop root-open paths are rejected before config check' test_config_root_open_paths_are_restricted_before_check
 run_case 'PID discovery requires the exact daemon argv and config' test_dnscrypt_pid_requires_exact_daemon_argv
+run_case 'process lookups do not get slower with more processes' test_process_lookup_cost_is_independent_of_other_processes
 run_case 'DNS mode state is exact, fail-closed, and never sourced' test_dns_mode_state_is_exact_and_never_sourced
 run_case 'local readiness separates owned sockets and handler response' test_listener_readiness_requires_owned_tcp_and_udp_loopback_sockets
 run_case 'DNS mode actions are stopped-safe and live-transactional' test_dns_mode_actions_are_stopped_safe_and_live_transactional
@@ -3984,6 +4460,16 @@ run_case 'config-check PID reuse is revalidated before SIGKILL' test_config_chec
 run_case 'startup grace matches upstream NetProbe timeout semantics' test_startup_grace_matches_upstream_netprobe_semantics
 run_case 'quick-mode TOML rewrite is scoped, atomic, and fail-closed' test_quick_mode_rewrite_is_scoped_atomic_and_fail_closed
 run_case 'Private DNS rollback state validation is fail-closed' test_private_dns_state_validation_is_fail_closed
+run_case 'Private DNS guard covers a quick reboot after disable' test_private_dns_guard_covers_a_quick_reboot_after_disable
+run_case 'Private DNS guard is removed after an ordinary restore' test_private_dns_guard_is_removed_after_ordinary_restore
+run_case 'uninstall at early boot leaves Private DNS to the guard' test_uninstall_at_early_boot_leaves_private_dns_to_the_guard
+run_case 'strict leaves route_localnet off' test_strict_leaves_route_localnet_off
+run_case 'strict waits for a busy xtables lock' test_strict_waits_for_a_busy_xtables_lock
+run_case 'stop keeps the daemon while the firewall is unavailable' test_stop_keeps_the_daemon_while_the_firewall_is_unavailable
+run_case 'stop keeps the daemon when the firewall becomes unavailable' test_stop_keeps_the_daemon_when_the_firewall_becomes_unavailable
+run_case 'stop never forgets rules it could not remove' test_stop_never_forgets_rules_it_could_not_remove
+run_case 'strict reports a network with only IPv6 DNS' test_strict_reports_a_network_with_only_ipv6_dns
+run_case 'watchdog reports IPv6-only DNS without restarting' test_watchdog_reports_ipv6_only_dns_without_restarting
 run_case 'watchdog retry backoff is capped and reset by recovery or control' test_watchdog_uses_capped_backoff_and_resets
 run_case 'WebUI assets and Android portability source invariants' test_webui_relative_assets_and_android_source_invariants
 

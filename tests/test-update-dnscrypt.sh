@@ -930,7 +930,9 @@ test_control_lock_contention_aborts_before_commit() {
   make_old_install
   exec 7>> "$MODULE_DIR/run/control.lock" || return 1
   "$HOST_FLOCK" -n 0 <&7 || return 1
-  printf '%s\n' '#!/bin/sh' 'exit 0' > "$TOOL_BIN/sleep"
+  # Shorten the wait, but do not skip it: the updater counts its attempts, so an
+  # instant sleep would also cut its config-check limit to a few milliseconds.
+  printf '#!/bin/sh\nexec "%s" 0.1\n' "$HOST_SLEEP" > "$TOOL_BIN/sleep"
   chmod 0755 "$TOOL_BIN/sleep"
 
   CONTROL_OUTPUT=$(run_update force 2>&1)

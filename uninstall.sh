@@ -28,6 +28,12 @@ DNSCRYPT_CONTROL_LOCK_WAIT_SECONDS=30 \
   sh "$MODDIR/scripts/dnscrypt-control.sh" stop >/dev/null 2>&1
 STOP_STATUS=$?
 if [ "$STOP_STATUS" -ne 0 ]; then
+  # Root managers run this script before Android's settings service is up. The
+  # boot guard outside the module carries the saved values and restores them
+  # later, so Private DNS must not make the rest of the cleanup incomplete.
+  if ! restore_private_dns && [ -x "$PRIVATE_DNS_GUARD_FILE" ]; then
+    rm -f "$PRIVATE_DNS_STATE_FILE"
+  fi
   sh "$MODDIR/scripts/dnscrypt-control.sh" shutdown-stop >/dev/null 2>&1
   STOP_STATUS=$?
 fi
@@ -39,9 +45,8 @@ fi
 if [ "$STOP_STATUS" -eq 0 ]; then
   rm -rf "$MODDIR/tmp" "$MODDIR/run"
 else
-  # Keep run/control.lock and route-localnet.state intact on incomplete cleanup.
-  # Unlinking a contended lock would permit a second operation on a new inode;
-  # deleting route state would also make a later restoration impossible.
+  # Keep run/control.lock intact on incomplete cleanup. Unlinking a contended
+  # lock would permit a second operation on a new inode.
   rm -rf "$MODDIR/tmp"
   log_msg "$SERVICE_LOG" "Uninstall cleanup is incomplete; runtime lock/state files were retained for the module manager removal step."
 fi

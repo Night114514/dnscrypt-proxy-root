@@ -106,8 +106,10 @@ WATCHDOG_PID_FILE="$RUN_DIR/watchdog.pid"
 WATCHDOG_SCRIPT="$MODDIR/scripts/watchdog.sh"
 SERVICE_LOCK_FILE="$RUN_DIR/control.lock"
 PRIVATE_DNS_STATE_FILE="$STATE_DIR/private-dns.state"
+PRIVATE_DNS_GUARD_FILE="${DNSCRYPT_SERVICE_D_DIR:-/data/adb/service.d}/$MODID-private-dns.sh"
 DNS_MODE_STATE_FILE="$STATE_DIR/dns-mode.state"
 FIREWALL_OWNERSHIP_FILE="$STATE_DIR/firewall-owned.state"
+FIREWALL_REMOVAL_FILE="$STATE_DIR/firewall-removal.state"
 LEGACY_FIREWALL_ADOPTION_FILE="$STATE_DIR/legacy-firewall-adopt.state"
 LEGACY_IPV6_REBOOT_FILE="$STATE_DIR/legacy-ipv6-reboot.state"
 MODULE_SHUTDOWN_FILE="$STATE_DIR/shutdown-requested"
@@ -117,6 +119,7 @@ UPDATE_STATUS_FILE="$RUN_DIR/update-status.env"
 STARTUP_STATE_FILE="$RUN_DIR/startup.state"
 START_FAILURE_STATE_FILE="$RUN_DIR/start-failure.state"
 UPSTREAM_STATUS_FILE="$RUN_DIR/upstream-status.env"
+IPV6_DNS_STATE_FILE="$RUN_DIR/ipv6-dns.state"
 UPDATE_LOG="$LOG_DIR/update.log"
 SERVICE_LOG="$LOG_DIR/service.log"
 CONTROL_LOG="$LOG_DIR/control.log"
@@ -1725,6 +1728,24 @@ private_dns_state_valid() {
   return 0
 }
 
+# Installs the boot guard for the saved setting. See scripts/private-dns-guard.sh.
+install_private_dns_guard() {
+  private_dns_state_valid "$PRIVATE_DNS_STATE_FILE" || return 1
+  _guard_tmp="$STATE_DIR/private-dns-guard.$$.tmp"
+  if {
+    printf '#!/system/bin/sh\n'
+    printf "MODDIR='%s'\nMODE='%s'\nSPECIFIER='%s'\n" "$MODDIR" "$_state_mode" "$_state_specifier"
+    cat "$MODDIR/scripts/private-dns-guard.sh"
+  } > "$_guard_tmp" \
+    && chmod 0755 "$_guard_tmp" \
+    && { [ -d "${PRIVATE_DNS_GUARD_FILE%/*}" ] || mkdir -p "${PRIVATE_DNS_GUARD_FILE%/*}"; } \
+    && mv -f "$_guard_tmp" "$PRIVATE_DNS_GUARD_FILE"; then
+    return 0
+  fi
+  rm -f "$_guard_tmp"
+  return 1
+}
+
 # Android's settings command prints the literal string "null" for an unset
 # key. Store that value verbatim so uninstall/stop can restore deletion rather
 # than accidentally writing the word "null" as a real setting.
@@ -1761,6 +1782,8 @@ save_and_disable_private_dns() {
       return 1
     }
   fi
+  install_private_dns_guard || log_msg "$SERVICE_LOG" \
+    "The Private DNS boot guard could not be installed; do not reboot right after disabling or removing the module."
   settings put global private_dns_mode off >/dev/null 2>&1
 }
 
@@ -1782,7 +1805,7 @@ restore_private_dns() {
     null) settings delete global private_dns_mode >/dev/null 2>&1 || return 1 ;;
     *) settings put global private_dns_mode "$_private_mode" >/dev/null 2>&1 || return 1 ;;
   esac
-  rm -f "$PRIVATE_DNS_STATE_FILE"
+  rm -f "$PRIVATE_DNS_GUARD_FILE" "$PRIVATE_DNS_STATE_FILE"
 }
 
 # Use the platform base64 implementation when it is exposed as a standalone
@@ -2022,6 +2045,15 @@ installed_version() {
   echo "none"
 }
 
+# The version of this module, not of dnscrypt-proxy.
+module_prop_version() {
+  _module_prop_version=$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)
+  case "$_module_prop_version" in
+    ''|*[!A-Za-z0-9._+-]*) return 1 ;;
+  esac
+  printf '%s\n' "$_module_prop_version"
+}
+
 refresh_installed_version_marker() {
   _refresh_version=$(installed_version)
   if [ "$_refresh_version" = none ]; then
@@ -2113,6 +2145,15 @@ is_dnscrypt_pid() {
   kill -0 "$_candidate_pid" >/dev/null 2>&1
 }
 
+# Sets _process_args to the arguments of a process, joined without separators:
+# read skips the NUL bytes between them, so confirm a match with an exact check.
+# Uses no tools, because its callers look at every process. A phone runs over a
+# thousand, and starting tools for each one delayed the service by minutes.
+read_process_args() {
+  _process_args=
+  { [ -r "$1" ] && IFS= read -r _process_args < "$1"; } 2>/dev/null
+}
+
 # Resolve the running dnscrypt-proxy PID. Fall back to an exact argv[0] scan
 # because pgrep is not guaranteed on toybox-only Android shells.
 dnscrypt_pid() {
@@ -2124,10 +2165,9 @@ dnscrypt_pid() {
     fi
   fi
   for _cmdline in "$PROC_ROOT"/[0-9]*/cmdline; do
-    [ -r "$_cmdline" ] || continue
-    _argv0=$(tr '\0' '\n' < "$_cmdline" 2>/dev/null | head -n 1)
-    case "$_argv0" in
-      "$RUNTIME_BIN")
+    read_process_args "$_cmdline"
+    case "$_process_args" in
+      "$RUNTIME_BIN"*)
         _proc_dir=${_cmdline%/cmdline}
         _pid=${_proc_dir##*/}
         if is_dnscrypt_pid "$_pid"; then
@@ -2294,7 +2334,8 @@ watchdog_pid() {
   # Recover an untracked watchdog left by an interrupted service.sh PID-file
   # write. Exact argv validation prevents matching unrelated shell scripts.
   for _watchdog_cmdline in "$PROC_ROOT"/[0-9]*/cmdline; do
-    [ -r "$_watchdog_cmdline" ] || continue
+    read_process_args "$_watchdog_cmdline"
+    case "$_process_args" in *"sh$WATCHDOG_SCRIPT"*) ;; *) continue ;; esac
     _watchdog_proc_dir=${_watchdog_cmdline%/cmdline}
     _watchdog_pid=${_watchdog_proc_dir##*/}
     if is_watchdog_pid "$_watchdog_pid"; then

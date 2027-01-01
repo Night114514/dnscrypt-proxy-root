@@ -6,6 +6,7 @@
   const exitMarker = '__DPR_EXIT_7d393ba6__';
   const listKinds = new Set(['blocked-names', 'allowed-names', 'blocked-ips', 'allowed-ips']);
   let callbackCounter = 0;
+  let lastCommand = Promise.resolve();
 
   const actionRules = Object.freeze({
     'apply-iptables': [0, 0],
@@ -53,8 +54,10 @@
     return `'${text.replace(/'/g, `'"'"'`)}'`;
   }
 
+  // Descriptor 3 is closed for the command itself: a daemon it starts would keep it,
+  // and the output would never end.
   function wrapCommand(command) {
-    return `{ __dpr_err=$( ( ${command} ) 2>&1 1>&3); __dpr_rc=$?; `
+    return `{ __dpr_err=$( ( ${command} ) 2>&1 1>&3 3>&-); __dpr_rc=$?; `
       + `if [ "$__dpr_rc" -ne 0 ] && [ -n "$__dpr_err" ]; then printf '\\n%s' "$__dpr_err"; fi; `
       + `printf '${exitMarker}%s' "$__dpr_rc"; } 3>&1`;
   }
@@ -138,11 +141,47 @@
     });
   }
 
-  async function execCommand(command) {
+  // exec blocks the page until the command ends: taps freeze, and nothing is drawn
+  // if the first command is slow. spawn does not. Some managers hand its output to
+  // the page inside a "javascript:" URL, which decodes %XX and is ignored above
+  // 2 MiB, so the output travels as short lines of base64.
+  function spawnNative(wrappedCommand) {
+    return new Promise((resolve, reject) => {
+      const callbackName = `dpr_spawn_${Date.now()}_${callbackCounter++}`;
+      const lines = [];
+      host[callbackName] = {
+        stdout: {emit: (_event, line) => lines.push(line)},
+        stderr: {emit: () => {}},
+        emit: (event) => {
+          if (event !== 'exit') return;
+          delete host[callbackName];
+          try {
+            resolve(parseMarkedOutput(decodeText(lines.join('')).replace(/\r\n?/g, '\n')));
+          } catch (error) {
+            reject(error);
+          }
+        },
+      };
+      try {
+        host.ksu.spawn(`${wrappedCommand} | base64 -w 65536`, '[]', '{}', callbackName);
+      } catch (error) {
+        delete host[callbackName];
+        reject(error);
+      }
+    });
+  }
+
+  // One command at a time: the backend refuses a second one while it holds its lock.
+  // Reading the logs needs no lock, and helps most while another command runs.
+  async function execCommand(command, alone) {
     if (typeof command !== 'string' || command.length === 0 || command.length > 20_000_000) {
       throw new Error('Command is empty or exceeds the bridge safety limit');
     }
-    return invokeNative(wrapCommand(command));
+    const run = bridgeAvailable() && typeof host.ksu.spawn === 'function' ? spawnNative : invokeNative;
+    if (!alone) return run(wrapCommand(command));
+    const result = lastCommand.then(() => run(wrapCommand(command)));
+    lastCommand = result.catch(() => {});
+    return result;
   }
 
   function validateControlArguments(action, args) {
@@ -166,8 +205,16 @@
 
   function control(action, args = []) {
     validateControlArguments(action, args);
-    const command = ['sh', shellQuote(controlScript), shellQuote(action), ...args.map(shellQuote)].join(' ');
-    return execCommand(command);
+    const words = [controlScript, action, ...args];
+    let input = '';
+    const payload = action === 'save-list-b64' ? 3 : 2;
+    if (action.endsWith('-b64') && words[payload]) {
+      // An argument holds at most 128 KiB, so the payload goes through stdin. If the
+      // backend refuses before it reads that, only its own message matters.
+      input = `echo ${shellQuote(words[payload])} 2>/dev/null | `;
+      words[payload] = '-';
+    }
+    return execCommand(`${input}sh ${words.map(shellQuote).join(' ')}`, action !== 'logs');
   }
 
   function bytesToBase64(bytes) {

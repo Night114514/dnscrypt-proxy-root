@@ -111,6 +111,7 @@ v1.0.0 WebUI 由无依赖的 `webui/src/` 源码构建；提交到 `webroot/` �
 | `/data/local/dnscrypt-proxy-root-runtime/config/` | Canonical TOML、四份列表及订阅 |
 | `/data/local/dnscrypt-proxy-root-runtime/active/` | 当前 daemon generation 使用的只读 snapshot |
 | `/data/local/dnscrypt-proxy-root-runtime/data/` | 解析器 cache 与已配置的 query／NX logs |
+| `/data/adb/service.d/dnscrypt-proxy-root-private-dns.sh` | 只在 `strict` 关闭私人 DNS 期间存在；如果模块已停用或卸载，会在重启后恢复私人 DNS，然后自行删除 |
 
 不要直接编辑 `active/`；请使用 WebUI／后端，或以 root 谨慎编辑 canonical 路径。
 
@@ -141,6 +142,10 @@ generation 与 recovery marker 会保留；任何 commit 失败或中断都会�
 （两个字段顺序不限）；未知／重复字段、转义或不安全的 URL，以及类型错误的布尔值都会被拒绝。
 普通多行 JSON 空白可以使用。
 
+支持的列表格式：hosts 文件、Adblock／AdGuard 域名规则（`||example.com^`）、纯域名列表，以及 dnscrypt-proxy
+本身的精确与通配符规则。其他语法会略过，并在结果中计数；完全没有可用规则的列表会被拒绝，并保留原有屏蔽列表。
+如果同一列表已屏蔽上级域名，Adblock 例外规则无法单独放行其子域名，请改为把该名称加入 allowed-names 列表。
+
 升级或大幅修改前请先备份；不要把 PID、锁、active snapshot 或日志等 transient 文件放入配置备份。
 
 ## 更新 dnscrypt-proxy
@@ -161,7 +166,7 @@ sh "$DPR_CTL" update
 
 - `strict` 主要控制普通 Do53，不能保证拦截 App 自有 DoH／DoT、所有 VPN DNS 路径或其他 namespace。
 - strict 阻止 IPv6 Do53，而不是重定向到 IPv6 listener；这与回答 AAAA 或使用 IPv6 上游不同。
-  IPv6-only 网络仍需真机验收。
+  如果网络只提供 IPv6 DNS，strict 下的 App 会查不到域名；模块会检测并显示 `ipv6_dns_blocked`。
 - 启动／恢复会先移除旧策略，等待本地 DNS 预检成功后再添加 strict 规则；该阶段有意 fail-open。
 - 默认模板启用 query log，用于统计与抽样路径检查。分享前请检查域名数据。解析器 `require_nolog`
   是服务器筛选条件，不代表本地没有 query log。

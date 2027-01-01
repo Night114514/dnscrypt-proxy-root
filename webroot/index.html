@@ -17,7 +17,7 @@
         <button class="icon-button mobile-only" id="menuButton" type="button" aria-label="Open navigation" aria-expanded="false">☰</button>
         <a class="brand" href="#overview" aria-label="DNSCrypt Proxy Root overview">
           <span class="brand-mark" aria-hidden="true">D</span>
-          <span><strong>DNSCrypt Proxy Root</strong><small>v1.0.0 control plane</small></span>
+          <span><strong>DNSCrypt Proxy Root</strong><small>Control plane</small></span>
         </a>
         <div class="topbar-actions">
           <span class="bridge-state" id="bridgeState" role="status"><span class="dot"></span><span data-i18n="bridge.checking">Checking bridge</span></span>
@@ -45,7 +45,7 @@
           <button class="nav-item" type="button" data-view="about"><span aria-hidden="true">i</span><span data-i18n="nav.about">About</span></button>
         </nav>
         <div class="sidebar-foot">
-          <span id="sidebarVersion">v1.0.0</span>
+          <span id="sidebarVersion">—</span>
           <span data-i18n="common.localOnly">Local device only</span>
         </div>
       </aside>
@@ -61,6 +61,10 @@
           <div class="notice warning hidden" id="pendingNotice" role="status">
             <strong data-i18n="overview.pendingTitle">Canonical changes are pending.</strong>
             <span data-i18n="overview.pendingBody">Restart the service to publish the saved generation to the daemon.</span>
+          </div>
+          <div class="notice warning hidden" id="ipv6DnsNotice" role="status">
+            <strong data-i18n="overview.ipv6DnsTitle">This network only offers IPv6 DNS.</strong>
+            <span data-i18n="overview.ipv6DnsBody">Strict blocks IPv6 DNS, so apps cannot resolve any name right now. Use another network, or switch to upstream-only, which leaves DNS unprotected.</span>
           </div>
           <div class="status-grid" id="statusGrid" aria-live="polite">
             <article class="metric"><span data-i18n="status.service">Service</span><strong id="statusService">—</strong><small id="statusPid">PID —</small></article>
@@ -120,9 +124,10 @@
             <p class="fine-print" data-i18n="lists.applyHelp">Save + apply requires no existing pending generation. It restarts a running daemon and restores the previous working list if the new generation fails.</p>
           </article>
           <article class="panel">
-            <div class="panel-heading"><div><h2 data-i18n="lists.subscriptions">Blocklist subscriptions</h2><p data-i18n="lists.subscriptionsHelp">Strict JSON array of objects containing exactly an HTTPS url and boolean enabled field. Downloads are merged into the marked managed section.</p></div></div>
+            <div class="panel-heading"><div><h2 data-i18n="lists.subscriptions">Blocklist subscriptions</h2><p data-i18n="lists.subscriptionsHelp">Strict JSON array of objects containing exactly an HTTPS url and boolean enabled field. Downloads are merged into the marked managed section. Hosts files, Adblock domain rules (||example.com^) and plain domain lists are supported; other syntax is skipped and counted.</p></div></div>
             <textarea id="subscriptionsEditor" class="code-editor medium" spellcheck="false" aria-label="Subscriptions JSON"></textarea>
             <div class="button-row end"><button class="button secondary" id="loadSubscriptionsButton" type="button" data-i18n="common.load">Load</button><button class="button secondary" id="saveSubscriptionsButton" type="button" data-i18n="common.save">Save</button><button class="button primary" id="applySubscriptionsButton" type="button" data-i18n="action.downloadMerge">Download & merge</button></div>
+            <pre class="result" id="subscriptionsResult" aria-live="polite"></pre>
           </article>
         </section>
 
@@ -171,8 +176,8 @@
         </section>
 
         <section class="view" data-view-panel="logs" aria-labelledby="logsTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="logs.eyebrow">Bounded log reader</p><h1 id="logsTitle" data-i18n="logs.title">Service logs</h1><p data-i18n="logs.subtitle">The backend rejects unsafe paths and caps the requested line count.</p></div><div class="button-row"><select id="logLines" class="compact-select" aria-label="Log lines"><option>80</option><option selected>160</option><option>500</option><option>1000</option></select><button class="button secondary" id="logsRefreshButton" type="button" data-i18n="common.refresh">Refresh</button></div></div>
-          <article class="panel terminal-panel"><pre class="terminal" id="logsResult" aria-live="polite"></pre></article>
+          <div class="page-heading"><div><p class="eyebrow" data-i18n="logs.eyebrow">Bounded log reader</p><h1 id="logsTitle" data-i18n="logs.title">Service logs</h1><p data-i18n="logs.subtitle">The backend rejects unsafe paths and caps the requested line count.</p></div><div class="button-row"><select id="logLines" class="compact-select" aria-label="Log lines"><option>80</option><option selected>160</option><option>500</option><option>1000</option></select><button class="button secondary" id="logsRefreshButton" type="button" data-i18n="common.refresh">Refresh</button><button class="button secondary" id="logsExportButton" type="button" data-i18n="action.exportLogs">Export logs</button><label class="switch"><input type="checkbox" role="switch" id="logsAutoRefresh"><span data-i18n="logs.autoRefresh">Auto refresh</span></label></div></div>
+          <article class="panel terminal-panel"><pre class="terminal" id="logsResult"></pre></article>
         </section>
 
         <section class="view" data-view-panel="updates" aria-labelledby="updatesTitle">
@@ -192,7 +197,7 @@
         </section>
 
         <section class="view" data-view-panel="about" aria-labelledby="aboutTitle">
-          <div class="page-heading"><div><p class="eyebrow">v1.0.0</p><h1 id="aboutTitle" data-i18n="about.title">About this control plane</h1><p data-i18n="about.subtitle">A dependency-free, reproducible WebUI for the dnscrypt-proxy-root Android module.</p></div></div>
+          <div class="page-heading"><div><p class="eyebrow" id="aboutVersion">—</p><h1 id="aboutTitle" data-i18n="about.title">About this control plane</h1><p data-i18n="about.subtitle">A dependency-free, reproducible WebUI for the dnscrypt-proxy-root Android module.</p></div></div>
           <div class="two-column"><article class="panel"><h2 data-i18n="about.security">Security boundary</h2><p data-i18n="about.securityBody">The WebUI requests allowlisted actions. The root shell remains responsible for validation, locking, ownership checks, and rollback.</p></article><article class="panel"><h2 data-i18n="about.license">Licensing</h2><p data-i18n="about.licenseBody">Project code is MIT-licensed. Bundled third-party notices and license texts ship in the module ZIP.</p></article></div>
           <article class="panel"><h2 data-i18n="about.deviceEvidence">Device evidence</h2><p data-i18n="about.deviceEvidenceBody">Desktop shell tests do not substitute for physical-device acceptance. A dated Xiaomi 14T Pro / KernelSU report is published, with deliberately limited scope.</p></article>
         </section>
