@@ -9,6 +9,12 @@
   licenses.
 - Correct the license of the bundled Magisk installer script to GPL-3.0-or-later, as Magisk states it.
 
+### Documentation
+
+- Shorten the README to what users need, with the same content in English and both Chinese versions.
+  Details are now in `docs/reference.md` and `docs/reference.zh-TW.md`, notes for developers in
+  `CONTRIBUTING.md`, and the device test reports in `docs/`.
+
 ## v1.0.1 (2027-01-01)
 
 - Updated the approved upstream dnscrypt-proxy release to `2.1.22`.

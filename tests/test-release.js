@@ -164,6 +164,31 @@ const upstreamVersion = read('.github/upstream-version').trim();
 assert.match(upstreamVersion, /^\d+\.\d+\.\d+$/, 'the tracked dnscrypt-proxy version is malformed');
 assert.ok(moduleProp.get('description').endsWith(`Installed dnscrypt-proxy: ${upstreamVersion}.`),
   'module.prop does not describe the tracked dnscrypt-proxy version');
+
+// Documentation: every relative link leads somewhere, and the translations of
+// the README keep the same sections.
+const headingLines = (text) => text.replace(/^```[\s\S]*?^```/gm, '').split('\n')
+  .filter((line) => /^#{1,6} /.test(line));
+const headingAnchors = (text) => headingLines(text).map((line) => line.replace(/^#+ /, '').trim()
+  .toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-'));
+const markdown = (relativePath) => read(relativePath).replace(/\r\n/g, '\n');
+const readmes = ['README.md', 'README.zh-TW.md', 'README.zh-CN.md'];
+const documents = [...readmes, 'CONTRIBUTING.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
+  ...fs.readdirSync(path.join(root, 'docs')).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)];
+for (const documentPath of documents) {
+  for (const [, target] of markdown(documentPath).matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+    const [file, anchor] = target.split('#');
+    const linkedPath = file ? path.posix.join(path.posix.dirname(documentPath), file) : documentPath;
+    assert.ok(exists(linkedPath), `${documentPath} links a missing file: ${target}`);
+    assert.ok(!anchor || headingAnchors(markdown(linkedPath)).includes(decodeURIComponent(anchor)),
+      `${documentPath} links a missing section: ${target}`);
+  }
+}
+const readmeOutline = (relativePath) => headingLines(markdown(relativePath)).map((line) => line.replace(/ .*/, '')).join(' ');
+for (const translation of readmes.slice(1)) {
+  assert.equal(readmeOutline(translation), readmeOutline('README.md'),
+    `${translation} has other sections than README.md`);
+}
 assert.match(read('README.md'), /REAL_DEVICE_ACCEPTANCE_2026-09-29_KernelSU_Xiaomi14TPro\.md/,
   'README does not link the published physical-device acceptance evidence');
 
