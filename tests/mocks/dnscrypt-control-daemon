@@ -31,7 +31,7 @@ case " $* " in
     fi
     case "${MOCK_DAEMON_START_MODE:-success}" in
       config_error)
-        printf '%s\n' 'Unsupported key in configuration file: [invalid_mock_key]' >&2
+        printf '%s\n' '[2026-08-28 01:00:00] [FATAL] Unsupported key in configuration file: [invalid_mock_key]' >&2
         exit 1
         ;;
       missing_cache_key)
