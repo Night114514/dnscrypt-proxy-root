@@ -93,8 +93,8 @@ assert.match(read('LICENSE'), /^ +GNU AFFERO GENERAL PUBLIC LICENSE\n +Version 3
 for (const sourcePath of [
   'action.sh', 'customize.sh', 'post-fs-data.sh', 'service.sh', 'uninstall.sh',
   ...fs.readdirSync(path.join(root, 'scripts')).map((name) => `scripts/${name}`),
-  'webui/build.mjs', 'webui/src/app.js', 'webui/src/bridge.js', 'webui/src/index.html',
-  'webui/src/styles.css',
+  'webui/build.mjs', 'webui/src/app.js', 'webui/src/bridge.js', 'webui/src/icon.svg',
+  'webui/src/index.html', 'webui/src/styles.css',
 ]) {
   assert.match(read(sourcePath).split('\n').slice(0, 4).join('\n'),
     /SPDX-License-Identifier: AGPL-3\.0-or-later/, `${sourcePath} does not state its license`);
