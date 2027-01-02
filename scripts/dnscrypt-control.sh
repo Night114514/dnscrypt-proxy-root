@@ -2135,7 +2135,7 @@ save_config_b64() {
 
 # The text of a setting in a section of the configuration: $1 section, $2 key
 toml_section_text() {
-  sed -n "/^[[:space:]]*\[$1\][[:space:]]*$/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
+  sed -n "/^[[:space:]]*\[$1\]/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
     | sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
     | head -n 1
 }
@@ -4398,7 +4398,7 @@ leak_test() {
   # nx.log captures NXDOMAIN responses; random subdomains resolve to NXDOMAIN, so
   # searching both logs avoids a false "leaking" verdict.
   _nxlog=""
-  if grep -q '^[[:space:]]*\[nx_log\][[:space:]]*$' "$CONFIG_FILE" 2>/dev/null; then
+  if grep -q '^[[:space:]]*\[nx_log\]' "$CONFIG_FILE" 2>/dev/null; then
     _nxlog=$(nx_log_path 2>/dev/null || true)
     if [ -n "$_nxlog" ] && { [ -e "$_nxlog" ] || [ -L "$_nxlog" ]; } \
       && ! log_file_is_safe_for_read "$_nxlog"; then

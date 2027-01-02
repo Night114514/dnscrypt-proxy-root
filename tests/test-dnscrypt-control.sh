@@ -1121,8 +1121,8 @@ test_query_stats_says_whether_queries_are_logged() {
   # The WebUI asks every minute.
   [ ! -s "$MODULE_DIR/logs/control.log" ] || fail "every look at the statistics adds a line to the log" || return 1
 
-  sed "s/'ltsv'/'tsv'/" "$config_file" > "$CURRENT_CASE_DIR/tsv.toml"
-  cat "$CURRENT_CASE_DIR/tsv.toml" > "$config_file"
+  # TOML allows a comment after the name of a section.
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log] # for the statistics' "  file = '../data/query.log'" "  format = 'tsv'"; } > "$config_file"
   output=$(run_control query-stats today 2>&1)
   assert_json "$output" 'stats.logging === "on" && stats.totalQueries === 0 && stats.since === ""'
 }
