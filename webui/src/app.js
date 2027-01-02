@@ -38,7 +38,7 @@
       'reason.policy_install_failed': 'The firewall rules or the Private DNS setting could not be changed.',
       'reason.cleanup_failed': 'Rules from the last time could not be removed.',
       'reason.unknown': 'The reason is unknown.',
-      originalDns: '{reason} The phone uses its original DNS.',
+      originalDns: '{reason} The phone uses its original DNS.', unclearDns: '{reason} DNS may not work.',
       pending: 'Saved changes take effect after a restart.',
       start: 'Start', retry: 'Try again', stop: 'Stop', restart: 'Restart', useUpstream: 'Upstream only', viewLogs: 'View logs', viewConfiguration: 'View configuration', refresh: 'Refresh',
       'failed.start': 'The service could not be started', 'failed.restart': 'The service could not be restarted', 'failed.stop': 'The service could not be stopped',
@@ -49,7 +49,7 @@
       modeStrict: 'The module handles the DNS of the whole phone.', modeUpstream: 'Another app is in charge and hands its queries to 127.0.0.1:5354.',
       readingIdle: 'Queries per hour. Touch the chart for details.', reading: '{hour}:00 – {queries} queries, {blocked} blocked', readingLater: '{hour}:00 is still to come',
       chartLabel: 'DNS queries per hour: {queries} in total, {blocked} blocked', noQueries: 'No queries logged yet', loggingOff: 'Queries are not logged, so there are no statistics.',
-      loggingUnsupported: 'The query log is not in TSV format, so there are no statistics.', since: 'Logged since {time}', noneBlocked: 'Nothing was blocked', noneQueried: 'No queries',
+      loggingUnsupported: 'Statistics only work with a query log in TSV format in the folder ../data.', since: 'Logged since {time}', noneBlocked: 'Nothing was blocked', noneQueried: 'No queries',
       running: 'PID {pid}, listening on 127.0.0.1:5354', runningDeaf: 'PID {pid}, not listening', notRunning: 'Not running', loading: 'Reading…',
       'fact.user': 'User ID', 'fact.firewall': 'Firewall rules', 'fact.upstream': 'Connection to resolvers', 'fact.failure': 'Last failed start', 'fact.manager': 'Manager', 'fact.file': 'Configuration file', 'fact.module': 'Module version',
       'firewall.strict': 'Complete', 'firewall.absent': 'None', 'firewall.fault': 'Incomplete', 'firewall.residue': 'Leftovers', 'firewall.off': 'Not active', 'firewall.unknown': 'Unknown',
@@ -75,7 +75,7 @@
       byModule: 'Module', byOther: '9.9.9.9', noAnswer: 'No answer', wholeOutput: 'Whole output',
       policyAffected: 'In strict mode the module also gets the second query. This is not a test that bypasses the module.', directDestination: 'The module did not redirect the second query. The result only stands for this one query.',
       protocols: 'Allowed protocols', relays: 'Anonymizing relays', yes: 'Yes', no: 'No', answer: 'Answer', activeResolvers: 'Resolvers available', 'quality.good': 'Working', 'quality.degraded': 'No answer', 'quality.disconnected': 'The service is stopped',
-      restoreTitle: 'Restore this backup?', restoreText: 'It replaces the configuration, your lists and the subscriptions.', restoreButton: 'Restore',
+      restoreTitle: 'Restore this backup?', restoreText: 'It replaces the configuration, your lists and the subscriptions. Text that is not saved yet is lost.', restoreButton: 'Restore',
       revertTitle: 'Discard your changes?', revertText: 'The text goes back to what was saved last.', revertButton: 'Discard',
     },
     'zh-Hant': {
@@ -104,7 +104,7 @@
       'reason.policy_install_failed': '無法更改防火牆規則或私人 DNS 設定',
       'reason.cleanup_failed': '無法移除上次留下的規則',
       'reason.unknown': '原因不明',
-      originalDns: '{reason}，手機正在使用原本的 DNS',
+      originalDns: '{reason}，手機正在使用原本的 DNS', unclearDns: '{reason}，DNS 可能無法使用',
       pending: '設定已儲存，重新啟動後生效',
       start: '啟動', retry: '再試一次', stop: '停止', restart: '重新啟動', useUpstream: '改用僅上游', viewLogs: '查看日誌', viewConfiguration: '查看設定檔', refresh: '重新整理',
       'failed.start': '無法啟動服務', 'failed.restart': '無法重新啟動服務', 'failed.stop': '無法停止服務',
@@ -115,7 +115,7 @@
       modeStrict: '由本模組處理整部手機的 DNS', modeUpstream: '由另一個 App 負責，再把查詢轉交到 127.0.0.1:5354',
       readingIdle: '每小時的查詢，按住圖表看詳情', reading: '{hour} 時：查詢 {queries} 次，封鎖 {blocked} 次', readingLater: '{hour} 時還未到',
       chartLabel: '每小時的 DNS 查詢，共 {queries} 次，封鎖 {blocked} 次', noQueries: '還沒有查詢記錄', loggingOff: '查詢記錄已關閉，所以沒有統計',
-      loggingUnsupported: '查詢記錄不是 TSV 格式，所以沒有統計', since: '由 {time} 開始的記錄', noneBlocked: '沒有封鎖任何域名', noneQueried: '沒有查詢',
+      loggingUnsupported: '統計只支援 ../data 資料夾內的 TSV 格式查詢記錄', since: '由 {time} 開始的記錄', noneBlocked: '沒有封鎖任何域名', noneQueried: '沒有查詢',
       running: 'PID {pid}，監聽 127.0.0.1:5354', runningDeaf: 'PID {pid}，沒有監聽', notRunning: '沒有執行', loading: '正在讀取…',
       'fact.user': '執行身份（UID）', 'fact.firewall': '防火牆規則', 'fact.upstream': '與解析器的連線', 'fact.failure': '上次啟動失敗', 'fact.manager': '管理器', 'fact.file': '設定檔', 'fact.module': '模組版本',
       'firewall.strict': '齊全', 'firewall.absent': '沒有', 'firewall.fault': '不齊全', 'firewall.residue': '有殘留', 'firewall.off': '未生效', 'firewall.unknown': '不明',
@@ -151,7 +151,7 @@
       inUse: '目前使用', choose: '選擇', fastest: '最快', fastestText: '精選的低延遲解析器，偏向不過濾內容：Cloudflare、Google 和 NextDNS', privacy: '私隱', privacyText: '所有宣告不記錄日誌並支援 DNSSEC 的 DNSCrypt 解析器，經匿名中繼連線', family: '家庭', familyText: '精選的解析器，會過濾成人內容：Cloudflare、AdGuard 和 CleanBrowsing', custom: '自訂', customText: '公開 DNSCrypt 解析器清單內的名稱', resolverNames: '解析器名稱，以逗號分隔', apply: '套用',
       revert: '放棄我的改動', saveOnly: '只儲存', saveApply: '儲存並套用',
       checkUpdate: '檢查更新', updatesText: '每次開機後也會自動檢查和更新，每 24 小時最多一次。如果新版本無法啟動，會還原舊版本。',
-      export: '匯出', exportText: '一個檔案，包括設定檔、四份自訂清單和訂閱，不包括 DNS 模式', exportButton: '儲存備份', import: '還原', importText: '先檢查整份檔案，通過後才開始更改。如果失敗，一切保持原狀。', importButton: '選擇備份檔案', restoreTitle: '還原這份備份？', restoreText: '現有的設定檔、清單和訂閱會被取代', restoreButton: '還原', revertTitle: '放棄改動？', revertText: '內容會回到上次儲存的樣子', revertButton: '放棄',
+      export: '匯出', exportText: '一個檔案，包括設定檔、四份自訂清單和訂閱，不包括 DNS 模式', exportButton: '儲存備份', import: '還原', importText: '先檢查整份檔案，通過後才開始更改。如果失敗，一切保持原狀。', importButton: '選擇備份檔案', restoreTitle: '還原這份備份？', restoreText: '現有的設定檔、清單和訂閱會被取代，還未儲存的內容也會消失', restoreButton: '還原', revertTitle: '放棄改動？', revertText: '內容會回到上次儲存的樣子', revertButton: '放棄',
       exportLogs: '匯出日誌', control: '控制', lines: '行數', autoRefresh: '自動重新整理',
       sample: 'DNS 有沒有經過本模組？', sampleText: '查詢四個隨機域名，再看本模組有沒有收到。不能證明所有 App 都使用它，因為有些 App 自帶 DNS。', sampleButton: '檢查', compare: '比較結果', compareText: '向本模組和 9.9.9.9 查詢同一個域名', domain: '域名', compareButton: '比較', connection: '連線', connectionText: '可以使用哪些協定，以及本模組現在有沒有回應',
       license: '授權', licenseText: '© 2026 Night114514。本模組是自由軟件，以 GNU AGPL 第 3 版或之後版本授權，不附帶任何保證。原始碼：github.com/Night114514/dnscrypt-proxy-root。授權全文和第三方聲明在模組資料夾內。',
@@ -182,7 +182,7 @@
       'reason.policy_install_failed': '无法更改防火墙规则或私人 DNS 设置',
       'reason.cleanup_failed': '无法移除上次留下的规则',
       'reason.unknown': '原因不明',
-      originalDns: '{reason}，手机正在使用原来的 DNS',
+      originalDns: '{reason}，手机正在使用原来的 DNS', unclearDns: '{reason}，DNS 可能无法使用',
       pending: '设置已保存，重启服务后生效',
       start: '启动', retry: '重试', stop: '停止', restart: '重启', useUpstream: '改用仅上游', viewLogs: '查看日志', viewConfiguration: '查看配置', refresh: '刷新',
       'failed.start': '无法启动服务', 'failed.restart': '无法重启服务', 'failed.stop': '无法停止服务',
@@ -193,7 +193,7 @@
       modeStrict: '由本模块处理整部手机的 DNS', modeUpstream: '由另一个 App 负责，再把查询转交到 127.0.0.1:5354',
       readingIdle: '每小时的查询，按住图表看详情', reading: '{hour} 时：查询 {queries} 次，屏蔽 {blocked} 次', readingLater: '{hour} 时还没到',
       chartLabel: '每小时的 DNS 查询，共 {queries} 次，屏蔽 {blocked} 次', noQueries: '还没有查询记录', loggingOff: '查询记录已关闭，所以没有统计',
-      loggingUnsupported: '查询记录不是 TSV 格式，所以没有统计', since: '从 {time} 开始的记录', noneBlocked: '没有屏蔽任何域名', noneQueried: '没有查询',
+      loggingUnsupported: '统计只支持 ../data 文件夹内的 TSV 格式查询记录', since: '从 {time} 开始的记录', noneBlocked: '没有屏蔽任何域名', noneQueried: '没有查询',
       running: 'PID {pid}，监听 127.0.0.1:5354', runningDeaf: 'PID {pid}，没有监听', notRunning: '没有运行', loading: '正在读取…',
       'fact.user': '运行身份（UID）', 'fact.firewall': '防火墙规则', 'fact.upstream': '与解析器的连接', 'fact.failure': '上次启动失败', 'fact.manager': '管理器', 'fact.file': '配置文件', 'fact.module': '模块版本',
       'firewall.strict': '齐全', 'firewall.absent': '没有', 'firewall.fault': '不齐全', 'firewall.residue': '有残留', 'firewall.off': '未生效', 'firewall.unknown': '未知',
@@ -229,7 +229,7 @@
       inUse: '当前使用', choose: '选择', fastest: '最快', fastestText: '精选的低延迟解析器，偏向不过滤内容：Cloudflare、Google 和 NextDNS', privacy: '隐私', privacyText: '所有声明不记录日志并支持 DNSSEC 的 DNSCrypt 解析器，经匿名中继连接', family: '家庭', familyText: '精选的解析器，会过滤成人内容：Cloudflare、AdGuard 和 CleanBrowsing', custom: '自定义', customText: '公开 DNSCrypt 解析器列表内的名称', resolverNames: '解析器名称，以逗号分隔', apply: '应用',
       revert: '放弃我的改动', saveOnly: '只保存', saveApply: '保存并应用',
       checkUpdate: '检查更新', updatesText: '每次开机后也会自动检查和更新，每 24 小时最多一次。如果新版本无法启动，会恢复旧版本。',
-      export: '导出', exportText: '一个文件，包括配置文件、四份自定义列表和订阅，不包括 DNS 模式', exportButton: '保存备份', import: '恢复', importText: '先检查整份文件，通过后才开始更改。如果失败，一切保持原状。', importButton: '选择备份文件', restoreTitle: '恢复这份备份？', restoreText: '现有的配置文件、列表和订阅会被取代', restoreButton: '恢复', revertTitle: '放弃改动？', revertText: '内容会回到上次保存的样子', revertButton: '放弃',
+      export: '导出', exportText: '一个文件，包括配置文件、四份自定义列表和订阅，不包括 DNS 模式', exportButton: '保存备份', import: '恢复', importText: '先检查整份文件，通过后才开始更改。如果失败，一切保持原状。', importButton: '选择备份文件', restoreTitle: '恢复这份备份？', restoreText: '现有的配置文件、列表和订阅会被取代，还没保存的内容也会消失', restoreButton: '恢复', revertTitle: '放弃改动？', revertText: '内容会回到上次保存的样子', revertButton: '放弃',
       exportLogs: '导出日志', control: '控制', lines: '行数', autoRefresh: '自动刷新',
       sample: 'DNS 有没有经过本模块？', sampleText: '查询四个随机域名，再看本模块有没有收到。不能证明所有 App 都使用它，因为有些 App 自带 DNS。', sampleButton: '检查', compare: '比较结果', compareText: '向本模块和 9.9.9.9 查询同一个域名', domain: '域名', compareButton: '比较', connection: '连接', connectionText: '可以使用哪些协议，以及本模块现在有没有响应',
       license: '许可', licenseText: '© 2026 Night114514。本模块是自由软件，以 GNU AGPL 第 3 版或更高版本授权，不提供任何担保。源代码：github.com/Night114514/dnscrypt-proxy-root。许可证全文和第三方声明在模块文件夹内。',
@@ -370,6 +370,13 @@
     renderStatus();
   }
 
+  // For actions that depend on it: without an answer they must not go on.
+  async function isRunning() {
+    await readStatus();
+    if (state.statusError) throw state.statusError;
+    return running();
+  }
+
   async function serviceAction(action) {
     let error = null;
     await run(action, async () => {
@@ -446,7 +453,8 @@
     byId('hero').dataset.tone = tone;
     setText(byId('heroLine1'), line1);
     setText(byId('heroLine2'), line2);
-    setText(byId('heroText'), waiting ? t('pending') : name === 'failed' ? t('originalDns', {reason: startFailure(code)}) : text);
+    const failed = name === 'failed' && t(code === 'cleanup_failed' ? 'unclearDns' : 'originalDns', {reason: startFailure(code)});
+    setText(byId('heroText'), waiting ? t('pending') : failed || text);
     byId('heroGlyph').setAttribute('href', `#${glyph}`);
     shape.go(outline);
 
@@ -709,7 +717,8 @@
 
   function renderStats() {
     const {today} = state.stats;
-    const show = (id, stats, value) => setText(byId(id), stats && stats.logging === 'on' ? value(stats) : '–');
+    const known = (stats) => Boolean(stats) && stats.logging === 'on';
+    const show = (id, stats, value) => setText(byId(id), known(stats) ? value(stats) : '–');
     show('todayBlocked', today, (stats) => number(stats.blockedCount));
     show('todayQueries', today, (stats) => number(stats.totalQueries));
     setText(byId('todayRate'), today && today.totalQueries ? percent(today.blockRate) : '');
@@ -723,8 +732,8 @@
     show('statsUnique', stats, () => number(stats.uniqueDomains));
     setText(byId('statisticsSince'), stats && stats.since ? t('since', {time: stats.since.slice(0, 16)}) : '');
     renderChart('stats', name);
-    renderRanks('topBlocked', stats ? stats.topBlocked : [], stats ? t('noneBlocked') : '–');
-    renderRanks('topQueried', stats ? stats.topDomains : [], stats ? t('noneQueried') : '–');
+    renderRanks('topBlocked', stats ? stats.topBlocked : [], known(stats) ? t('noneBlocked') : '–');
+    renderRanks('topQueried', stats ? stats.topDomains : [], known(stats) ? t('noneQueried') : '–');
   }
 
   // ------------------------------------------------------------------------ Lists
@@ -734,13 +743,12 @@
   let saves = 0;
 
   async function readLists() {
-    try {
-      state.lists = JSON.parse(await bridge.control('list-summary'));
-      state.listsError = null;
-    } catch (error) {
-      state.lists = null;
-      state.listsError = error;
-    }
+    let lists = null;
+    let problem = null;
+    try { lists = JSON.parse(await bridge.control('list-summary')); } catch (error) { problem = error; }
+    if (saves) return; // a switch was faster, and the lists are read again after it is saved
+    state.lists = lists;
+    state.listsError = problem;
     renderLists();
   }
 
@@ -753,7 +761,7 @@
 
   function subscriptionNames(items) {
     const short = ({url}) => {
-      const [, host, owner, name] = url.match(/^https:\/\/([^/?#]+)(?:\/([^/?#]+)\/([^/?#]+))?/);
+      const [, host, owner, name] = url.match(/^https:\/\/([^/?#]+)(?:\/([^/?#]+)\/([^/?#]+))?/) || [url, url];
       return name && /^(raw\.githubusercontent|github|gitlab|codeberg)\./.test(host) ? `${owner}/${name}` : host;
     };
     const names = items.map(short);
@@ -835,26 +843,32 @@
     updateResult = null;
     renderLists();
     saves += 1;
+    let done = true;
     try {
       await bridge.control('save-subscriptions-b64', [bridge.encodeText(JSON.stringify(items.map(({url, enabled}) => ({url, enabled}))))]);
     } catch (error) {
+      done = false;
       report('failed.subscriptions', error);
     }
     saves -= 1;
     if (!saves) await readLists();
+    return done;
   }
 
   async function addSubscriptions() {
     const items = (state.lists && state.lists.subscriptions) || [];
-    const urls = Array.from(new Set(byId('subscriptionUrls').value.split(/\s+/).filter(Boolean)));
-    const wrong = urls.find((url) => !/^https:\/\/[\w:/.?=&%~+#@,-]+$/.test(url));
+    const field = byId('subscriptionUrls');
+    const typed = field.value;
+    const urls = Array.from(new Set(typed.split(/\s+/).filter(Boolean)));
+    const wrong = urls.find((url) => !/^https:\/\/\w[\w:/.?=&%~+#@,-]*$/.test(url));
     const unknown = urls.filter((url) => !items.some((item) => item.url === url));
     const problem = !urls.length ? t('noUrl') : wrong ? t('wrongUrl', {url: wrong}) : !unknown.length ? t('knownUrl') : '';
     setText(byId('subscriptionUrlsProblem'), problem);
-    if (problem) { byId('subscriptionUrls').focus(); return; }
-    byId('subscriptionUrls').value = '';
+    if (problem) { field.focus(); return; }
+    field.value = '';
     await closeDialog();
-    await saveSubscriptions([...items, ...unknown.map((url) => ({url, enabled: true, rules: null}))]);
+    const done = await saveSubscriptions([...items, ...unknown.map((url) => ({url, enabled: true, rules: null}))]);
+    if (!done && !field.value) field.value = typed;
   }
 
   async function updateSubscriptions() {
@@ -931,8 +945,8 @@
       showResult('editorResult', () => t('saving'));
       let problem = 'failed.save';
       try {
-        await readStatus();
-        const restart = apply && running();
+        const active = await isRunning();
+        const restart = apply && active;
         if (restart) showResult('editorResult', () => t('applying'));
         // A list is checked with the service and put back if that fails. The backend
         // refuses this while other changes wait.
@@ -948,7 +962,7 @@
           problem = changed ? 'failed.savedOnly' : 'failed.restart';
           await bridge.control('restart');
         }
-        showResult('editorResult', () => t(restart ? 'savedApplied' : running() ? 'savedPending' : 'savedStopped'));
+        showResult('editorResult', () => t(restart ? 'savedApplied' : active ? 'savedPending' : 'savedStopped'));
       } catch (error) {
         showFailure('editorResult', problem, error);
       }
@@ -1019,10 +1033,10 @@
       return;
     }
     await run('resolvers', async () => {
-      const restart = running();
       let problem = 'failed.resolvers';
-      showResult('resolversResult', () => t(restart ? 'applying' : 'saving'));
+      showResult('resolversResult', () => t('applying'));
       try {
+        const restart = await isRunning();
         if (wanted === 'custom') {
           await bridge.control('set-resolvers', [names.join(',')]);
           problem = 'failed.savedOnly';
@@ -1153,10 +1167,12 @@
         await bridge.control('import-config-b64', [bridge.encodeText(backup)]);
         restored = true;
         Object.keys(drafts).forEach((name) => delete drafts[name]);
+        choiceMade = false;
         state.names = null;
         updateResult = null;
         await readStatus();
-        showResult('backupResult', () => t(running() ? 'restored' : 'restoredStopped'));
+        const stopped = state.status && !running();
+        showResult('backupResult', () => t(stopped ? 'restoredStopped' : 'restored'));
       } catch (error) {
         showFailure('backupResult', 'failed.import', error);
       }
@@ -1328,6 +1344,7 @@
     byId('updateSubscriptionsButton').classList.toggle('filled', needsUpdate() || working === 'subscriptions');
     byId('updateSubscriptionsButton').classList.toggle('tonal', !needsUpdate() && working !== 'subscriptions');
     byId('backupRestartButton').hidden = !(restored && pending());
+    byId('editorText').readOnly = working === 'save' || working === 'apply';
     every('[name="mode"], [name="preset"], #subscriptionList input').forEach((input) => { input.disabled = !idle; });
     renderHero();
   }
@@ -1414,6 +1431,7 @@
   // of Android closes a dialog or leaves a page before it leaves the WebUI.
   let route = {page: '', file: '', path: '', dialog: ''};
   let depth = 0; // entries of the history between this and the first page
+  let first = ''; // that page; going back from it leaves the WebUI
   let closing = null;
   const openers = [];
   const pageOf = (name) => every('[data-page]').find((page) => page.dataset.page === name);
@@ -1442,6 +1460,7 @@
     const from = depth;
     const before = route;
     depth = entry && Number.isInteger(entry.depth) ? entry.depth : before.page ? depth + 1 : 0;
+    if (!depth) first = next.page;
     try { window.history.replaceState({depth}, ''); } catch (_) { /* the arrow then opens the parent page */ }
     route = next;
 
@@ -1458,7 +1477,8 @@
 
     const page = pageOf(next.page);
     const parent = parentOf(next);
-    const movement = depth > from ? 'forward' : depth < from ? 'back' : 'swap';
+    const isTab = ({page: name}) => Boolean(name) && !pageOf(name).classList.contains('sub');
+    const movement = depth === from || (isTab(next) && isTab(before)) ? 'swap' : depth > from ? 'forward' : 'back';
     every('[data-page]').forEach((node) => {
       node.classList.remove('forward', 'back', 'swap');
       node.classList.toggle('on', node === page);
@@ -1484,11 +1504,21 @@
     if (next.page === 'updates') readStatus();
   }
 
+  // Typed names stay when the page is left, like the text of the editor. A tap on one
+  // of the others does not, or it would look like the one in use.
   function openResolvers() {
-    choiceMade = false;
-    if (!state.working) showResult('resolversResult', null);
+    choiceMade = choiceMade && choice() === 'custom' && resolversChanged();
+    if (!state.working) showResult('resolversResult', choiceMade ? () => t('unsaved') : null);
     renderResolvers();
     readResolvers();
+  }
+
+  // As in other Android apps, going back leads from every tab to the overview first.
+  function openTab(name) {
+    if (name === route.page) return;
+    if (name === first) window.history.go(-depth);
+    else if (route.page === first) window.location.hash = `#${name}`;
+    else replaceHash(name);
   }
 
   function openDialog(id) { window.location.hash = `#${route.path}!${id}`; }
@@ -1528,8 +1558,7 @@
     }));
     every('.nav a').forEach((link) => link.addEventListener('click', (event) => {
       event.preventDefault();
-      const path = link.getAttribute('href').slice(1);
-      if (path !== route.page) replaceHash(path);
+      openTab(link.getAttribute('href').slice(1));
     }));
     every('dialog').forEach((dialog) => {
       dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });

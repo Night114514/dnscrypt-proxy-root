@@ -13,8 +13,8 @@
 - Show your own blocked domains apart from those of the subscriptions, which can be too many for the
   editor of a phone.
 - Show the statistics of today, or of everything that is still in the query log.
-- Close a dialog or go back one page with the back button of Android. Text that is not saved yet
-  stays in the editor meanwhile.
+- Close a dialog or go back one page with the back button of Android, and from every tab to the
+  overview first. Text that is not saved yet stays in the editor meanwhile.
 - Show an error where it happened until the next attempt, not only for a few seconds.
 
 ### Commands

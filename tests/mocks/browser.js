@@ -175,7 +175,7 @@ async function openPage(bridge, {storage = {}, hash = '', language = 'en'} = {})
       set hash(value) { const from = entries[entry].hash; if (value !== from) { entries.splice(entry += 1, entries.length, {hash: value, state: null}); changed(from); } },
     },
     history: {
-      get state() { return entries[entry].state; }, back: () => go(-1),
+      get state() { return entries[entry].state; }, back: () => go(-1), go,
       replaceState(state, _, url) { entries[entry] = {hash: url === undefined ? entries[entry].hash : url, state}; },
     },
     localStorage: {getItem: (key) => (key in storage ? storage[key] : null), setItem(key, value) { storage[key] = value; }},
@@ -210,6 +210,8 @@ async function openPage(bridge, {storage = {}, hash = '', language = 'en'} = {})
     },
     async type(selector, text) { find(selector).value = text; find(selector).dispatch('input'); await settle(); },
     async open(route) { page.window.location.hash = `#${route}`; await settle(); },
+    // Android leaves the WebUI if there is nowhere to go back to.
+    canGoBack: () => entry > 0,
     async back() { go(-1); await settle(); },
     async hide(hidden) { page.document.hidden = hidden; page.document.listeners.visibilitychange.forEach((listener) => listener({})); await settle(); },
     async wait(duration) {

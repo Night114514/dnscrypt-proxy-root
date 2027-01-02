@@ -2133,13 +2133,22 @@ save_config_b64() {
   echo "Configuration saved. Backup: $backup"
 }
 
+# The text of a setting in a section of the configuration: $1 section, $2 key
+toml_section_text() {
+  sed -n "/^[[:space:]]*\[$1\][[:space:]]*$/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
+    | sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
+    | head -n 1
+}
+
+# dnscrypt-proxy logs queries only if this section names a file.
+query_log_is_on() {
+  [ -n "$(toml_section_text query_log file)" ]
+}
+
 # Resolve data-log paths from the root-only canonical TOML. The daemon's main
 # log is intentionally left on inherited stderr and captured in service.log.
 toml_section_log_path() {
-  _section="$1"
-  _file=$(sed -n "/^[[:space:]]*\[$_section\][[:space:]]*$/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
-    | sed -n "s/^[[:space:]]*file[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
-    | head -n 1)
+  _file=$(toml_section_text "$1" file)
   [ -n "$_file" ] || return 1
   case "$_file" in
     ../data/[A-Za-z0-9_.-]*)
@@ -3720,7 +3729,8 @@ blocklist_parts() {
 
 # One JSON object: own rules per list, and rules per subscription since the last
 # update. "rules" is null for a subscription that is not in the blocklist yet, and
-# "removed" counts the ones that are still in it after they were deleted.
+# "removed" counts the ones that are still in it after they were deleted. Generated
+# rules without a subscription count as one of these: the next update removes them.
 list_summary() {
   ensure_config || { echo '{"error":"unsafe_configuration"}'; return 1; }
   {
@@ -3739,7 +3749,7 @@ list_summary() {
     generated && /^## Auto-generated from subscriptions on [0-9-]+$/ { updated = $NF; next }
     generated && /^# subscription-[0-9]+: / { source = $3; rules[source] += 0; next }
     /^[ \t\r]*(#|$)/ { next }
-    generated { if (source != "") rules[source]++; next }
+    generated { rules[source]++; next }
     { own[list]++ }
     END {
       kinds = split("blocked-names allowed-names blocked-ips allowed-ips", kind, " ")
@@ -4312,16 +4322,13 @@ query_stats() {
     *) echo '{"error":"invalid_range"}'; return 1 ;;
   esac
   ensure_config || { echo '{"error":"unsafe_configuration"}'; return 1; }
-  if ! grep -q '^[[:space:]]*\[query_log\][[:space:]]*$' "$CONFIG_FILE" 2>/dev/null; then
+  if ! query_log_is_on; then
     summarize_query_log "$_stats_range" "$_stats_today" off < /dev/null
     return
   fi
-  _query_format=$(sed -n '/^[[:space:]]*\[query_log\][[:space:]]*$/,/^[[:space:]]*\[/p' "$CONFIG_FILE" 2>/dev/null \
-    | sed -n "s/^[[:space:]]*format[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
-    | head -n 1)
-  QUERY_LOG=$(query_log_path 2>/dev/null)
+  _query_format=$(toml_section_text query_log format)
+  QUERY_LOG=$(query_log_path)
   if [ -z "$QUERY_LOG" ] || [ "${_query_format:-tsv}" != tsv ]; then
-    log_msg "$CONTROL_LOG" "query-stats needs a TSV query log in ../data; configured format is ${_query_format:-tsv}."
     summarize_query_log "$_stats_range" "$_stats_today" unsupported < /dev/null
     return
   fi
@@ -4375,7 +4382,7 @@ leak_test() {
     return 0
   }
   # Query log must be enabled for the comparison to work.
-  if ! grep -q '^[[:space:]]*\[query_log\]' "$CONFIG_FILE" 2>/dev/null; then
+  if ! query_log_is_on; then
     echo '{"status":"error","reason":"query_log_disabled"}'
     return 0
   fi

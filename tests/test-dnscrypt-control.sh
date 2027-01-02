@@ -1100,9 +1100,26 @@ test_query_stats_says_whether_queries_are_logged() {
   assert_eq 0 "$?" "statistics without a query log failed: $output" || return 1
   assert_json "$output" 'stats.logging === "off" && stats.totalQueries === 0' || return 1
 
-  printf '%s\n' '[query_log]' "  file = '../data/query.log'" "  format = 'ltsv'" >> "$config_file"
+  # dnscrypt-proxy logs nothing either if the section names no file.
+  cp "$config_file" "$CURRENT_CASE_DIR/no-log.toml"
+  for log_file in "# file = '../data/query.log'" "file = ''"; do
+    { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  $log_file" "  format = 'tsv'"; } > "$config_file"
+    output=$(run_control query-stats today 2>&1)
+    assert_json "$output" 'stats.logging === "off" && stats.totalQueries === 0' || return 1
+    assert_contains "$(run_control leak-test 2>&1)" query_log_disabled \
+      "the check of the DNS path does not say that nothing is logged" || return 1
+  done
+
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  file = '/sdcard/query.log'"; } > "$config_file"
   output=$(run_control query-stats 2>&1)
   assert_json "$output" 'stats.logging === "unsupported" && stats.totalQueries === 0' || return 1
+
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  file = '../data/query.log'" "  format = 'ltsv'"; } > "$config_file"
+  rm -f "$MODULE_DIR/logs/control.log"
+  output=$(run_control query-stats 2>&1)
+  assert_json "$output" 'stats.logging === "unsupported" && stats.totalQueries === 0' || return 1
+  # The WebUI asks every minute.
+  [ ! -s "$MODULE_DIR/logs/control.log" ] || fail "every look at the statistics adds a line to the log" || return 1
 
   sed "s/'ltsv'/'tsv'/" "$config_file" > "$CURRENT_CASE_DIR/tsv.toml"
   cat "$CURRENT_CASE_DIR/tsv.toml" > "$config_file"
@@ -1192,6 +1209,13 @@ test_list_summary_counts_rules_per_list_and_subscription() {
     'stats.subscriptions[1].url === "https://lists.example/new.txt?a=1&b=2" && stats.subscriptions[1].rules === null' \
     'stats.subscriptions[2].enabled === false && stats.subscriptions[2].rules === 1' \
     || return 1
+
+  # A generated rule that belongs to no subscription goes away with the next update too.
+  printf '%s\n' manual.example '## Auto-generated from subscriptions on 2026-01-01' old.example older.example \
+    > "$MODULE_DIR/config/blocked-names.txt"
+  printf '[]\n' > "$subscriptions"
+  output=$(run_control list-summary 2>&1)
+  assert_json "$output" 'stats.removed === 1 && stats.own["blocked-names"] === 1' || return 1
 
   # A list nobody can parse must not look like an empty one.
   printf 'broken\n' > "$subscriptions"

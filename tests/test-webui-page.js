@@ -79,6 +79,11 @@ async function testFirstCard() {
 
   const code = await openPage(installed({}, {healthy: false, running: false, service_state: 'start_new_code', start_failure: 'new_code'}).bridge);
   assert.match(code.text('#heroText'), /unknown.*new_code/, 'the card hides a reason that it does not know');
+
+  // With rules left over, nobody knows whether DNS works.
+  const leftovers = await openPage(installed({}, {healthy: false, running: false, service_state: 'start_cleanup_failed', start_failure: 'cleanup_failed'}).bridge);
+  assert.match(leftovers.text('#heroText'), /could not be removed/);
+  assert.doesNotMatch(leftovers.text('#heroText'), /original DNS/, 'the card claims that the original DNS is back');
 }
 
 async function testServiceActions() {
@@ -143,10 +148,12 @@ async function testStatistics() {
   assert.equal(page.text('#statsQueries'), '90,000');
   assert.ok(module.calls.includes('query-stats all') && module.calls.includes('query-stats today'));
 
-  for (const [logging, text] of [['off', /not logged/], ['unsupported', /not in TSV format/]]) {
-    const empty = await openPage(installed({'query-stats': statistics({logging, totalQueries: 0, blockedCount: 0, timeline: []})}).bridge);
+  for (const [logging, text] of [['off', /not logged/], ['unsupported', /only.*TSV format/]]) {
+    const empty = await openPage(installed({'query-stats': statistics({logging, totalQueries: 0, blockedCount: 0, topDomains: [], topBlocked: [], timeline: []})}).bridge);
     assert.match(empty.text('#todayReading'), text);
     assert.equal(empty.text('#todayQueries'), '–', 'the page shows 0 for something that it cannot know');
+    await empty.tap('.nav a[href="#statistics"]');
+    assert.deepEqual([empty.text('#topBlocked'), empty.text('#topQueried')], ['–', '–'], 'the page says that nothing was blocked');
   }
 }
 
@@ -197,8 +204,57 @@ async function testSubscriptions() {
   assert.equal(page.dialog(), '');
   assert.deepEqual(module.changes(), ['save-subscriptions-b64 encoded:[{"url":"https://example.com/hosts.txt","enabled":true},{"url":"https://example.org/b.txt","enabled":true}]']);
 
+  // What was typed is still there if it could not be saved.
+  module.answers['save-subscriptions-b64'] = fail('The list is locked.');
+  await page.tap('#subscriptionList .add');
+  assert.equal(page.find('#subscriptionUrls').value, '', 'the next address starts with the last one');
+  await page.type('#subscriptionUrls', 'https://example.org/c.txt');
+  await page.tap('#addSubscriptionButton');
+  assert.equal(page.dialog(), 'problem');
+  await page.back();
+  await page.tap('#subscriptionList .add');
+  assert.equal(page.find('#subscriptionUrls').value, 'https://example.org/c.txt', 'a failed save loses the addresses');
+
   const broken = await openPage(installed({'list-summary': summary(null)}).bridge, {hash: '#lists'});
   assert.match(broken.text('#subscriptionList'), /damaged/, 'the page hides that the saved subscriptions are damaged');
+}
+
+// An address without a host passes the backend, so it can be in the saved list.
+async function testAddressWithoutHost() {
+  const module = installed({'save-subscriptions-b64': 'saved\n', 'list-summary': summary([{url: 'https:///old.txt', enabled: true, rules: null}])});
+  const page = await openPage(module.bridge, {hash: '#lists'});
+  assert.match(page.text('#subscriptionList'), /old\.txt/, 'one wrong address hides the whole list');
+  await page.tap('#subscriptionList .add');
+  await page.type('#subscriptionUrls', 'https:///list.txt');
+  await page.tap('#addSubscriptionButton');
+  assert.match(page.text('#subscriptionUrlsProblem'), /not an HTTPS address/);
+  await page.back();
+  module.changes();
+  await page.tap('#subscriptionList .split .row');
+  await page.tap('#deleteSubscriptionButton');
+  assert.deepEqual(module.changes(), ['save-subscriptions-b64 encoded:[]'], 'a wrong address cannot be deleted');
+}
+
+// The lists are read when the page opens. A switch can be faster than the answer.
+async function testSwitchBeforeTheAnswer() {
+  const lists = ['a', 'b'].map((name) => ({url: `https://${name}.example/hosts.txt`, enabled: true, rules: 10}));
+  const module = installed({'list-summary': () => summary(lists.map((item) => ({...item})))});
+  const page = await openPage(module.bridge, {hash: '#lists'});
+  const waiting = [];
+  const later = (answer) => () => new Promise((resolve) => { waiting.push(() => resolve(answer())); });
+  const before = summary(lists);
+  module.answers['list-summary'] = later(() => before);
+  await page.tap('.nav a[href="#settings"]');
+  await page.tap('.nav a[href="#lists"]');
+  module.answers['save-subscriptions-b64'] = later(() => 'saved\n');
+  module.changes();
+  await page.tap('#subscriptionList input');
+  waiting.shift()();
+  await page.settle();
+  const [first, second] = page.find('#subscriptionList').children.map((row) => row.children[1]);
+  assert.equal(first.checked, false, 'an old answer moves the switch back');
+  second.click();
+  assert.deepEqual(module.changes().pop(), `save-subscriptions-b64 encoded:${JSON.stringify(lists.map(({url}) => ({url, enabled: false})))}`, 'the second switch undoes the first');
 }
 
 async function testEditor() {
@@ -250,6 +306,15 @@ async function testEditor() {
   assert.deepEqual(module.changes(), ['save-config-b64 encoded:max_clients = 251\n', 'restart']);
   assert.match(page.text('#editorResult'), /Saved, but[^]*does not start/, 'the page does not tell whether the file was saved');
 
+  // Without the status, nobody knows whether a restart is needed.
+  const known = module.state;
+  module.state = new Error('The module did not answer.');
+  await page.type('#editorText', 'max_clients = 252\n');
+  await page.tap('#saveApplyButton');
+  assert.deepEqual(module.changes(), [], 'the page saves something that it cannot apply');
+  assert.match(page.text('#editorResult'), /not saved[^]*did not answer/);
+  module.state = known;
+
   const refusal = 'dnscrypt-proxy rejected the new configuration (config_error). Original file was kept.';
   const mistake = 'toml: line 1 (last key "max_clients"): expected value but found "x" instead';
   // The bridge puts a blank line between the two outputs of a command.
@@ -260,11 +325,21 @@ async function testEditor() {
     await page.tap('#saveApplyButton');
     assert.equal(page.text('#editorResult'), `This was not saved\n${shown}`);
   }
+
+  // Typing during a save could be taken for what was saved.
+  let finish;
+  module.answers['save-config-b64'] = () => new Promise((resolve) => { finish = resolve; });
+  await page.tap('#saveOnlyButton');
+  assert.ok(page.find('#editorText').readOnly, 'the text can change while it is saved');
+  finish('saved\n');
+  await page.settle();
+  assert.ok(!page.find('#editorText').readOnly);
 }
 
 async function testResolvers() {
   const module = installed({'list-resolvers': 'cloudflare google\n', 'get-mode': 'custom\n', 'ping-all': '[{"name":"cloudflare","latency_ms":12},{"name":"google","latency_ms":-1}]', 'quick-mode': '', 'set-resolvers': '', restart: ''});
-  const page = await openPage(module.bridge, {hash: '#resolvers'});
+  const page = await openPage(module.bridge, {hash: '#settings'});
+  await page.tap('[data-page="settings"] a[href="#resolvers"]');
   assert.match(page.text('#resolverList'), /cloudflare12 msgoogleNo data/);
   assert.ok(page.find('[name="preset"][value="custom"]').checked);
   assert.ok(page.find('#applyResolversButton').disabled, 'nothing was changed, but it can be applied');
@@ -277,6 +352,30 @@ async function testResolvers() {
   await page.tap('[name="preset"][value="fastest"]');
   await page.tap('#applyResolversButton');
   assert.deepEqual(module.changes(), ['quick-mode fastest']);
+
+  await page.tap('[name="preset"][value="privacy"]');
+  await page.back();
+  await page.tap('[data-page="settings"] a[href="#resolvers"]');
+  assert.ok(page.find('[name="preset"][value="custom"]').checked, 'a choice that was not applied looks like the one in use');
+  await page.type('#resolverNames', 'quad9, scaleway-fr');
+  await page.back();
+  await page.tap('[data-page="settings"] a[href="#resolvers"]');
+  assert.equal(page.find('#resolverNames').value, 'quad9, scaleway-fr', 'leaving the page loses what was typed');
+  assert.equal(page.text('#resolversResult'), 'Not saved yet');
+  await page.type('#resolverNames', 'cloudflare google');
+  await page.back();
+  await page.tap('[data-page="settings"] a[href="#resolvers"]');
+  assert.equal(page.text('#resolversResult'), '', 'the names in use are called unsaved');
+  await page.type('#resolverNames', 'quad9, scaleway-fr');
+  const known = module.state;
+  module.state = new Error('The module did not answer.');
+  module.changes();
+  await page.tap('#applyResolversButton');
+  assert.deepEqual(module.changes(), [], 'the page saves something that it cannot apply');
+  assert.match(page.text('#resolversResult'), /not changed[^]*did not answer/);
+  module.state = known;
+  await page.tap('#applyResolversButton');
+  assert.deepEqual(module.changes(), ['set-resolvers quad9,scaleway-fr', 'restart']);
 
   // Right after a start, the service has not measured all of them yet.
   assert.match(page.text('#resolverList'), /googleNo data/);
@@ -302,8 +401,12 @@ async function testUpdates() {
 
 async function testBackup() {
   const content = '{"version":2,"config":"Zm9v"}';
-  const module = installed({'export-config': content, 'import-config-b64': () => { module.state.config_apply_state = 'pending'; return 'imported\n'; }, restart: () => { module.state.config_apply_state = 'applied'; return ''; }});
-  const page = await openPage(module.bridge, {hash: '#backup'});
+  const module = installed({'get-config': 'max_clients = 250\n', 'export-config': content, 'import-config-b64': () => { module.state.config_apply_state = 'pending'; return 'imported\n'; }, restart: () => { module.state.config_apply_state = 'applied'; return ''; }});
+  const page = await openPage(module.bridge, {hash: '#settings'});
+  await page.tap('a[href="#configuration"]');
+  await page.type('#editorText', 'max_clients = 251\n');
+  await page.back();
+  await page.tap('a[href="#backup"]');
   await page.tap('#exportButton');
   assert.equal(page.downloads[0].name, 'dnscrypt-proxy-root-backup-20270102-123456.json');
   assert.equal(await page.downloads[0].blob.text(), content, 'the backup is not what the backend exported');
@@ -317,6 +420,7 @@ async function testBackup() {
   }
   await choose('mine.json', content);
   assert.deepEqual([page.dialog(), page.text('#confirmName')], ['confirm', 'mine.json']);
+  assert.match(page.text('#confirmText'), /not saved/, 'nothing says that unsaved text is lost');
   await page.back();
   assert.deepEqual(module.changes(), [], 'a file was restored without asking');
   await choose('mine.json', content);
@@ -326,6 +430,9 @@ async function testBackup() {
   await page.tap('#backupRestartButton');
   assert.deepEqual(module.changes(), ['restart']);
   assert.ok(page.find('#backupRestartButton').hidden);
+  await page.back();
+  await page.tap('a[href="#configuration"]');
+  assert.equal(page.find('#editorText').value, 'max_clients = 250\n', 'the old text hides what was restored');
 }
 
 async function testLogExport() {
@@ -441,6 +548,19 @@ async function testNavigation() {
   await page.tap('[data-page="editor"] [data-back]');
   assert.equal(page.shown(), 'lists');
 
+  // Each tab leads back to the overview, and only from there out of the WebUI.
+  const tabs = await openPage(installed().bridge);
+  await tabs.tap('.nav a[href="#lists"]');
+  await tabs.tap('.nav a[href="#settings"]');
+  await tabs.tap('a[href="#about"]');
+  await tabs.back();
+  assert.equal(tabs.shown(), 'settings');
+  await tabs.back();
+  assert.deepEqual([tabs.shown(), tabs.canGoBack()], ['overview', false], 'the back button leaves the WebUI from a tab');
+  await tabs.tap('.nav a[href="#statistics"]');
+  await tabs.tap('.nav a[href="#overview"]');
+  assert.deepEqual([tabs.shown(), tabs.canGoBack()], ['overview', false], 'the back button goes through the tabs again');
+
   for (const [hash, arrow, parent] of [['#list/blocked-ips', 'editor', 'lists'], ['#logs', 'logs', 'settings']]) {
     const direct = await openPage(installed({'get-list': ''}).bridge, {hash});
     await direct.tap(`[data-page="${arrow}"] [data-back]`);
@@ -494,7 +614,7 @@ async function testLanguages() {
 }
 
 async function main() {
-  const tests = [testFirstCard, testServiceActions, testBusyModule, testStatistics, testSubscriptions, testEditor, testResolvers, testUpdates, testBackup, testLogExport, testLogs, testLogsAutoRefresh, testDiagnostics, testNavigation, testLanguages];
+  const tests = [testFirstCard, testServiceActions, testBusyModule, testStatistics, testSubscriptions, testAddressWithoutHost, testSwitchBeforeTheAnswer, testEditor, testResolvers, testUpdates, testBackup, testLogExport, testLogs, testLogsAutoRefresh, testDiagnostics, testNavigation, testLanguages];
   for (const test of tests) {
     try { await test(); } catch (error) { error.message = `${test.name}: ${error.message}`; throw error; }
   }

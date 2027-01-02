@@ -158,7 +158,9 @@ starts or when you run `update`.
   `[query_log]` and `[nx_log]` from the configuration and restart.
 - The statistics cover today, or everything that is still in the log. dnscrypt-proxy starts a new file
   at 10 MB and by default keeps one old file for up to 7 days; both files count. The module's own
-  checks are logged too, but not counted.
+  checks are logged too, but not counted. In `upstream_only`, they have the same address as the
+  queries of your apps, so a few of those are left out as well: `use-application-dns.net`, and right
+  after a check `dns.google` and reverse lookups.
 - The exported logs contain the status and the service, update, and control logs, not the query log.
 - The check whether DNS goes through the module (`leak-test`) looks up four random names and searches
   for them in the logs. It proves nothing about apps that use their own DNS, and it does not apply to
