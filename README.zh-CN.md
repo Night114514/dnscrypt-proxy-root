@@ -30,7 +30,7 @@
 
 1. 从[最新版本](https://github.com/Night114514/dnscrypt-proxy-root/releases/latest)下载 ZIP。
 2. 在 Root 管理器中安装，然后重启手机。
-3. 打开 WebUI，“健康状态”应显示 `healthy`。
+3. 打开 WebUI，第一张卡片应显示“DNS 已受保护”。
 
 更新会保留你的设置。只有从 v0.9.0 或更旧版本更新时才会重置，请先看[从旧版本升级](docs/reference.zh-TW.md#從舊版本升級)（繁体中文）。
 
@@ -50,31 +50,26 @@ sh $DPR logs
 
 ## 拦截广告和跟踪器
 
-1. 在 WebUI 中打开“管理列表”，找到“屏蔽列表订阅”。
-2. 输入一份或多份列表，例如：
+1. 在 WebUI 中打开“列表”，点击“添加订阅”。
+2. 粘贴列表的网址，例如：
 
-   ```json
-   [
-     {
-       "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt",
-       "enabled": true
-     }
-   ]
+   ```text
+   https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt
    ```
 
-3. 点击“下载并合并”。列表不会自动更新，想更新时再点一次。
+3. 点击“添加”，再点击“更新订阅”。列表不会自动更新，想更新时再点一次“更新订阅”。
 
-支持 hosts 文件、Adblock 域名规则（`||example.com^`）、纯域名列表，以及 dnscrypt-proxy 自身的规则。如果有网站因此打不开，请在同一页把它的域名加入 `allowed-names.txt`。
+支持 hosts 文件、Adblock 域名规则（`||example.com^`）、纯域名列表，以及 dnscrypt-proxy 自身的规则。如果有网站因此打不开，请在同一页的“允许的域名”中加入它的域名。
 
 ## 更新
 
 - **模块**：Root 管理器会提示新版本。
-- **dnscrypt-proxy**：开机后自动检查和更新，最多每天一次。也可以在“更新”页面手动执行。
+- **dnscrypt-proxy**：开机后自动检查和更新，最多每天一次。也可以在“设置”→“更新”中手动执行。
 
 ## 限制
 
 - App 自带的加密 DNS（DoH、DoT）和部分 VPN 不会经过本模块。
-- 如果网络只提供 IPv6 DNS 服务器，`strict` 会使 DNS 中断，因为它会阻止 IPv6 的普通 DNS。这时 WebUI 会显示“IPv6 DNS 被阻止”。请换网络，或改用 `upstream_only`（DNS 不受保护）。
+- 如果网络只提供 IPv6 DNS 服务器，`strict` 会使 DNS 中断，因为它会阻止 IPv6 的普通 DNS。这时 WebUI 会显示“DNS 已中断”。请换网络，或改用 `upstream_only`（DNS 不受保护）。
 - 服务启动期间，DNS 可以使用，但不受保护。
 - 为了提供统计，模块会记录 DNS 查询。记录只保存在手机内。
 
@@ -82,13 +77,13 @@ sh $DPR logs
 
 | 情况 | 处理方法 |
 |---|---|
-| 服务没有启动 | 查看概览页的“最近启动失败”和日志。首次启动需要连接 GitHub。 |
+| 服务没有启动 | 查看概览页显示的原因和日志。首次启动需要连接 GitHub。 |
 | 与 VPN 或其他 DNS 模块一起使用时断网 | 只让其中一个处理 DNS，可以试试 `upstream_only`。 |
-| 订阅没有屏蔽任何东西 | 再点一次“下载并合并”。从 v1.0.0 或更旧版本更新后，需要这样做一次。 |
+| 订阅没有屏蔽任何东西 | 再点一次“更新订阅”。从 v1.0.0 或更旧版本更新后，需要这样做一次。 |
 | 已允许的网站仍被屏蔽 | 检查改动是否仍在等待重启，以及浏览器或 DNS 提供商有没有屏蔽它。 |
 | 想卸载 | 在 Root 管理器中移除模块，然后重启手机。原来的私人 DNS 设置会恢复。 |
 
-仍未解决？请[提交 issue](https://github.com/Night114514/dnscrypt-proxy-root/issues)，写明手机型号、Android 版本、Root 管理器和使用的模式，并附上导出的日志（“日志”→“导出日志”）。上传前请先检查文件中有没有私人数据。
+仍未解决？请[提交 issue](https://github.com/Night114514/dnscrypt-proxy-root/issues)，写明手机型号、Android 版本、Root 管理器和使用的模式，并附上导出的日志（“设置”→“日志”，点击右上角的下载按钮）。上传前请先检查文件中有没有私人数据。
 
 ## 许可
 

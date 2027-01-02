@@ -35,7 +35,7 @@ query goes through this module.
 
 1. Download the ZIP from the [latest release](https://github.com/Night114514/dnscrypt-proxy-root/releases/latest).
 2. Install it in your root manager, then restart the phone.
-3. Open the WebUI. **Health** should show `healthy`.
+3. Open the WebUI. The first card should say **DNS is protected**.
 
 Updates keep your settings. Only an update from v0.9.0 or older resets them; see
 [Upgrading from old versions](docs/reference.md#upgrading-from-old-versions).
@@ -58,34 +58,30 @@ sh $DPR logs
 
 ## Block ads and trackers
 
-1. In the WebUI, open **Managed lists** and go to **Blocklist subscriptions**.
-2. Enter one or more lists, for example:
+1. In the WebUI, open **Lists** and tap **Add a subscription**.
+2. Paste the address of a list, for example:
 
-   ```json
-   [
-     {
-       "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt",
-       "enabled": true
-     }
-   ]
+   ```text
+   https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt
    ```
 
-3. Tap **Download & merge**. Lists are not updated automatically, so repeat this step to refresh them.
+3. Tap **Add**, then **Update subscriptions**. Lists are not updated automatically, so tap
+   **Update subscriptions** again to refresh them.
 
 Hosts files, Adblock domain rules (`||example.com^`), plain domain lists, and dnscrypt-proxy's own
-rules are supported. If a site stops working, add its domain to `allowed-names.txt` on the same page.
+rules are supported. If a site stops working, add its domain under **Allowed domains** on the same page.
 
 ## Updates
 
 - **The module:** your root manager offers new releases.
 - **dnscrypt-proxy:** checked after the phone starts, at most once a day, and updated automatically.
-  The **Updates** page does the same on demand.
+  **Settings → Updates** does the same on demand.
 
 ## Limits
 
 - Apps with their own encrypted DNS (DoH or DoT) and some VPNs bypass this module.
 - On a network that only offers IPv6 DNS servers, `strict` cuts off DNS because it blocks plain DNS
-  over IPv6. The WebUI then shows **IPv6 DNS blocked**. Use another network, or `upstream_only`, which
+  over IPv6. The WebUI then says **DNS is cut off**. Use another network, or `upstream_only`, which
   leaves DNS unprotected.
 - While the service is starting, DNS works but is not protected.
 - Queries are logged for the statistics. The log stays on the phone.
@@ -94,15 +90,15 @@ rules are supported. If a site stops working, add its domain to `allowed-names.t
 
 | Problem | What to do |
 |---|---|
-| The service does not start | Check **Last start failure** on the overview page and the logs. The first start needs access to GitHub. |
+| The service does not start | Look at the reason on the overview page and at the logs. The first start needs access to GitHub. |
 | No internet together with a VPN or another DNS module | Let only one of them handle DNS. Try `upstream_only`. |
-| A subscription blocks nothing | Tap **Download & merge** again. This is needed once after updating from v1.0.0 or older. |
+| A subscription blocks nothing | Tap **Update subscriptions** again. This is needed once after updating from v1.0.0 or older. |
 | An allowed site is still blocked | Check whether a change is still waiting for a restart, and whether the browser or the DNS provider blocks the site. |
 | You want to uninstall | Remove the module in the root manager and restart the phone. Your previous Private DNS setting comes back. |
 
 Still stuck? [Open an issue](https://github.com/Night114514/dnscrypt-proxy-root/issues) with your
-phone, Android version, root manager, and mode, and attach the exported logs (**Logs → Export logs**).
-Check the file for private data first.
+phone, Android version, root manager, and mode, and attach the exported logs (**Settings → Logs**, the
+download button at the top). Check the file for private data first.
 
 ## License
 
