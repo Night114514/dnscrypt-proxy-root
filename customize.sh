@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Night114514
+# SPDX-License-Identifier: AGPL-3.0-or-later
 ui_print " "
 ui_print "***************************************"
 ui_print "* DNSCrypt Proxy Root WebUI Module    *"

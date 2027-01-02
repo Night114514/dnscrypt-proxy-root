@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### License
+
+- Change the license of the module from MIT to the GNU Affero General Public License, version 3 or
+  later. v1.0.1 and older releases stay available under MIT. Bundled third-party files keep their own
+  licenses.
+- Correct the license of the bundled Magisk installer script to GPL-3.0-or-later, as Magisk states it.
+
+### Documentation
+
+- Shorten the README to what users need, with the same content in English and both Chinese versions.
+  Details are now in `docs/reference.md` and `docs/reference.zh-TW.md`, notes for developers in
+  `CONTRIBUTING.md`, and the device test reports in `docs/`.
+
+### Releases
+
+- Link the changelog of the module on the page of an automatic release. Until now, that page only
+  linked the changelog of dnscrypt-proxy.
+
 ## v1.0.1 (2027-01-01)
 
 - Updated the approved upstream dnscrypt-proxy release to `2.1.22`.

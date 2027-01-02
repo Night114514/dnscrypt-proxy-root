@@ -1,8 +1,8 @@
 # Third-party notices
 
-This distribution contains or installs the components below. The repository's
-MIT license applies only to material for which the project has the right to
-offer that license. Third-party components remain under their own terms.
+The module's own code is licensed under the GNU Affero General Public License,
+version 3 or later; see `LICENSE`. The components below are contained in this
+distribution or installed by it, and remain under their own terms.
 
 ## Magisk module installer
 
@@ -12,21 +12,27 @@ offer that license. Third-party components remain under their own terms.
 - Upstream path: `scripts/module_installer.sh`
 - Git blob identity: `28b48e580a9b605038bd3de15c5aba08d2258b14`
 - Local modifications: none; the distributed file is a verbatim copy
-- License: GNU General Public License version 3 (`GPL-3.0-only`)
-- License text: `LICENSES/GPL-3.0-only.txt`
+- License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`)
+- License text: `LICENSES/GPL-3.0-or-later.txt`
 
-The preferred source form of the distributed installer is the shell script in
-this repository at the path stated above. The pinned upstream revision is
-provided so recipients can verify provenance and retrieve the surrounding
-upstream source.
+`update-binary` is a shell script, so the distributed file is also its source.
+Magisk publishes the same script under the upstream path. With the revision,
+recipients can verify this and get the rest of Magisk's source from the upstream
+project.
+
+Section 13 of the GNU AGPL permits combining this script with the module. The
+script itself stays under the GNU GPL.
 
 ## dnscrypt-proxy
 
 - Installed component: dnscrypt-proxy executable
 - Upstream project: dnscrypt-proxy, <https://github.com/DNSCrypt/dnscrypt-proxy>
-- Tracked release for v1.0.0: `2.1.18`
+- Installed version: the latest official release at the time of installation or
+  update
 - Distribution boundary: the executable is not included in the module ZIP; the
   installer/updater downloads the matching official release asset on device
+- Included in the ZIP: `config/dnscrypt-proxy.toml` uses option names and
+  default values from upstream's example configuration
 - License: ISC
 - License text: `LICENSES/ISC-dnscrypt-proxy.txt`
 
@@ -36,7 +42,6 @@ with that release channel; it is not an independent project signature.
 
 ## WebUI
 
-The v1.0.0 WebUI under `webui/src/` and its deterministic output under
-`webroot/` use browser platform APIs only. The package manifest has no runtime
-or development dependencies, and the release does not contain the former
-React, Recharts, Lucide, or object-assign bundle.
+The WebUI under `webui/src/` and its identical copy under `webroot/` use browser
+platform APIs only. The package manifest has no runtime or development
+dependencies.

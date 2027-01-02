@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Night114514
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Integration test against the real upstream binary and signed resolver caches.
 // DNSCRYPT_PROXY_TEST_BIN=/absolute/dnscrypt-proxy
 // DNSCRYPT_RESOLVER_CACHE=/directory/with/{public-resolvers,relays,odoh-servers,odoh-relays}.md[.minisig]

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Night114514
+// SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
 const assert = require('node:assert/strict');

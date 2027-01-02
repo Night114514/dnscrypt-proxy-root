@@ -278,7 +278,7 @@ jobs:
             META-INF/com/google/android/updater-script \
             config/dnscrypt-proxy.toml \
             LICENSE \
-            LICENSES/GPL-3.0-only.txt \
+            LICENSES/GPL-3.0-or-later.txt \
             LICENSES/ISC-dnscrypt-proxy.txt \
             THIRD_PARTY_NOTICES.md \
             webroot/assets/app.css \
@@ -364,7 +364,7 @@ jobs:
 
             The module downloads the matching upstream binary during installation or on the next update check; the binary is not bundled in the ZIP.
 
-            See the [upstream changelog](https://github.com/dnscrypt/dnscrypt-proxy/releases/tag/${{ steps.upstream.outputs.version }}).
+            See the [full module changelog](https://github.com/${{ github.repository }}/blob/${{ steps.module.outputs.version }}/CHANGELOG.md) and the [upstream changelog](https://github.com/dnscrypt/dnscrypt-proxy/releases/tag/${{ steps.upstream.outputs.version }}).
           files: |
             ${{ steps.module.outputs.zip_name }}
             update.json
