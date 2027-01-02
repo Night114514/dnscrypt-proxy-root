@@ -15,10 +15,10 @@ distribution or installed by it, and remain under their own terms.
 - License: GNU General Public License, version 3 or later (`GPL-3.0-or-later`)
 - License text: `LICENSES/GPL-3.0-or-later.txt`
 
-The preferred source form of the distributed installer is the shell script in
-this repository at the path stated above. The pinned upstream revision is
-provided so recipients can verify provenance and retrieve the surrounding
-upstream source.
+`update-binary` is a shell script, so the distributed file is also its source.
+Magisk publishes the same script under the upstream path. With the revision,
+recipients can verify this and get the rest of Magisk's source from the upstream
+project.
 
 Section 13 of the GNU AGPL permits combining this script with the module. The
 script itself stays under the GNU GPL.
