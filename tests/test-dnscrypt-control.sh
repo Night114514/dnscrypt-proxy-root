@@ -961,6 +961,276 @@ assert(hour02 && hour02.queries === 1 && hour02.blocked === 0,
 NODE
 }
 
+# Prints query-log rows from "<day> <time> <name> <return code>" arguments.
+query_log_rows() {
+  for query_row in "$@"; do
+    # shellcheck disable=SC2086
+    set -- $query_row
+    printf '[%s %s]\t127.0.0.1\t%s\tA\t%s\t1ms\tcloudflare\t-\n' "$1" "$2" "$3" "$4"
+  done
+}
+
+# Checks the JSON in $1 with the JavaScript expressions that follow, as "stats".
+assert_json() {
+  ASSERT_JSON=$1 "$HOST_NODE" - "$@" <<'NODE'
+let stats;
+try {
+  stats = JSON.parse(process.env.ASSERT_JSON);
+} catch (error) {
+  console.error(`    invalid JSON: ${error.message}: ${process.env.ASSERT_JSON}`);
+  process.exit(1);
+}
+for (const expression of process.argv.slice(3)) {
+  if (!new Function('stats', `return (${expression});`)(stats)) {
+    console.error(`    not true: ${expression}\n    ${JSON.stringify(stats)}`);
+    process.exit(1);
+  }
+}
+NODE
+}
+
+test_query_stats_today_includes_the_rotated_log() {
+  printf '%s\n' \
+    "server_names = ['cloudflare']" \
+    "listen_addresses = ['127.0.0.1:5354']" \
+    '[query_log]' \
+    "  file = '../data/query.log'" > "$MODULE_DIR/config/dnscrypt-proxy.toml"
+  link_host_tool gzip || return 1
+  printf '#!/bin/sh\necho 2026-08-28\n' > "$TOOL_BIN/date"
+  # dnscrypt-proxy starts a new file at 10 MB and compresses the full one.
+  archive="$MODULE_DIR/data/query-2026-08-28T09-30-00.000.log"
+  query_log_rows \
+    '2026-08-27 23:59:59 old.example PASS' \
+    '2026-08-28 00:00:05 night.example PASS' \
+    '2026-08-28 08:10:00 ad.example REJECT' > "$CURRENT_CASE_DIR/archived.log"
+  gzip -c "$CURRENT_CASE_DIR/archived.log" > "$archive.gz"
+  query_log_rows \
+    '2026-08-28 09:31:00 ad.example REJECT' \
+    '2026-08-28 09:40:00 shop.example PASS' > "$MODULE_DIR/data/query.log"
+
+  output=$(run_control query-stats today 2>&1)
+  assert_eq 0 "$?" "today's statistics failed: $output" || return 1
+  today_expected='stats.totalQueries === 4 && stats.blockedCount === 2 && stats.blockRate === 50'
+  assert_json "$output" "$today_expected" \
+    'stats.range === "today" && stats.day === "2026-08-28" && stats.logging === "on"' \
+    'stats.since === "2026-08-28 00:00:05" && stats.uniqueDomains === 3' \
+    'stats.topBlocked.length === 1 && stats.topBlocked[0].domain === "ad.example" && stats.topBlocked[0].count === 2' \
+    'stats.timeline.length === 24 && stats.timeline[0].queries === 1 && stats.timeline[8].blocked === 1 && stats.timeline[9].queries === 2' \
+    || return 1
+
+  output=$(run_control query-stats 2>&1)
+  assert_eq 0 "$?" "statistics of the whole log failed: $output" || return 1
+  assert_json "$output" \
+    'stats.range === "all" && stats.totalQueries === 5 && stats.since === "2026-08-27 23:59:59"' \
+    || return 1
+  assert_file_contains "$MOCK_CALL_LOG" "su 3003 -c tail -c 16777216 '$archive.gz'" \
+    "the rotated log was not read as UID3003" || return 1
+
+  # While the full file is being compressed, both exist and only one is complete.
+  cp "$CURRENT_CASE_DIR/archived.log" "$archive"
+  printf 'partial' > "$archive.gz"
+  output=$(run_control query-stats today 2>&1)
+  assert_eq 0 "$?" "statistics failed during compression: $output" || return 1
+  assert_json "$output" "$today_expected" || return 1
+
+  rm -f "$archive" "$archive.gz"
+  ln -s "$CURRENT_CASE_DIR/archived.log" "$archive"
+  output=$(run_control query-stats today 2>&1)
+  assert_eq 0 "$?" "a symlinked archive stopped the statistics: $output" || return 1
+  assert_json "$output" 'stats.totalQueries === 2' || return 1
+
+  if output=$(run_control query-stats yesterday 2>&1); then
+    fail "an unknown range was accepted"
+    return 1
+  fi
+  assert_contains "$output" 'invalid_range' "an unknown range was not reported" || return 1
+  for leftover in "$MODULE_DIR"/tmp/.dnscrypt-log-snapshot.*; do
+    [ ! -e "$leftover" ] || fail "a private copy of the log was left behind: $leftover" || return 1
+  done
+}
+
+test_query_stats_leave_out_the_checks_of_the_module() {
+  printf '%s\n' \
+    "server_names = ['cloudflare']" \
+    "listen_addresses = ['127.0.0.1:5354']" \
+    '[query_log]' \
+    "  file = '../data/query.log'" > "$MODULE_DIR/config/dnscrypt-proxy.toml"
+
+  # Rows of a real log: in strict mode, apps appear with the address of the phone.
+  # Every health check asks for the first name. The lookup each minute is the
+  # -resolve command of dnscrypt-proxy, which begins with resolver.dnscrypt.info.
+  while read -r row_time row_client row_name row_type row_code; do
+    printf '[2026-08-28 %s]\t%s\t%s\t%s\t%s\t1ms\tcloudflare\t-\n' \
+      "$row_time" "$row_client" "$row_name" "$row_type" "$row_code"
+  done > "$MODULE_DIR/data/query.log" <<'ROWS'
+08:00:00 127.0.0.1 use-application-dns.net A SYNTH
+08:00:01 127.0.0.1 resolver.dnscrypt.info TXT PASS
+08:00:01 127.0.0.1 235.17.63.74.in-addr.arpa PTR NXDOMAIN
+08:00:01 127.0.0.1 nonexistent-zone.dnscrypt-test A NXDOMAIN
+08:00:02 127.0.0.1 dnssec-failed.org A SERVFAIL
+08:00:02 127.0.0.1 dns.google CNAME PASS
+08:00:02 10.0.2.15 dns.google A PASS
+08:00:02 127.0.0.1 dns.google A PASS
+08:00:09 127.0.0.1 dns.google HINFO PASS
+08:05:00 127.0.0.1 dns.google A PASS
+08:06:00 10.0.2.15 use-application-dns.net A SYNTH
+08:07:00 10.0.2.15 ads.example A REJECT
+08:08:00 127.0.0.1 resolver.dnscrypt.info TXT PASS
+08:08:00 127.0.0.1 1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.7.4.0.0.7.4.6.0.6.2.ip6.arpa PTR PASS
+08:08:01 127.0.0.1 tested.example A PASS
+23:59:58 127.0.0.1 resolver.dnscrypt.info TXT PASS
+00:00:01 127.0.0.1 dns.google A PASS
+00:00:30 127.0.0.1 resolver.dnscrypt.info TXT SERVFAIL
+00:00:41 127.0.0.1 dns.google A PASS
+ROWS
+
+  output=$(run_control query-stats 2>&1)
+  assert_eq 0 "$?" "statistics failed: $output" || return 1
+  assert_json "$output" \
+    'stats.topDomains.map((item) => item.domain + " " + item.count).join() === "dns.google 3,ads.example 1,tested.example 1,use-application-dns.net 1"' \
+    'stats.totalQueries === 6 && stats.uniqueDomains === 4 && stats.blockRate === 16.7' \
+    'stats.since === "2026-08-28 08:00:02" && stats.timeline[8].queries === 5 && stats.timeline[0].queries === 1 && stats.timeline[23].queries === 0'
+}
+
+test_query_stats_says_whether_queries_are_logged() {
+  config_file="$MODULE_DIR/config/dnscrypt-proxy.toml"
+  printf '%s\n' "server_names = ['cloudflare']" \
+    "listen_addresses = ['127.0.0.1:5354']" > "$config_file"
+  output=$(run_control query-stats today 2>&1)
+  assert_eq 0 "$?" "statistics without a query log failed: $output" || return 1
+  assert_json "$output" 'stats.logging === "off" && stats.totalQueries === 0' || return 1
+
+  # dnscrypt-proxy logs nothing either if the section names no file.
+  cp "$config_file" "$CURRENT_CASE_DIR/no-log.toml"
+  for log_file in "# file = '../data/query.log'" "file = ''"; do
+    { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  $log_file" "  format = 'tsv'"; } > "$config_file"
+    output=$(run_control query-stats today 2>&1)
+    assert_json "$output" 'stats.logging === "off" && stats.totalQueries === 0' || return 1
+    assert_contains "$(run_control leak-test 2>&1)" query_log_disabled \
+      "the check of the DNS path does not say that nothing is logged" || return 1
+  done
+
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  file = '/sdcard/query.log'"; } > "$config_file"
+  output=$(run_control query-stats 2>&1)
+  assert_json "$output" 'stats.logging === "unsupported" && stats.totalQueries === 0' || return 1
+
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log]' "  file = '../data/query.log'" "  format = 'ltsv'"; } > "$config_file"
+  rm -f "$MODULE_DIR/logs/control.log"
+  output=$(run_control query-stats 2>&1)
+  assert_json "$output" 'stats.logging === "unsupported" && stats.totalQueries === 0' || return 1
+  # The WebUI asks every minute.
+  [ ! -s "$MODULE_DIR/logs/control.log" ] || fail "every look at the statistics adds a line to the log" || return 1
+
+  # TOML allows a comment after the name of a section.
+  { cat "$CURRENT_CASE_DIR/no-log.toml"; printf '%s\n' '[query_log] # for the statistics' "  file = '../data/query.log'" "  format = 'tsv'"; } > "$config_file"
+  output=$(run_control query-stats today 2>&1)
+  assert_json "$output" 'stats.logging === "on" && stats.totalQueries === 0 && stats.since === ""'
+}
+
+# A blocklist with own rules around two subscriptions.
+write_managed_blocklist() {
+  printf '%s\n' '# my own' 'manual.example' '' \
+    '## BEGIN dnscrypt-proxy-root managed subscriptions' \
+    '## Auto-generated from subscriptions on 2026-08-01' \
+    '# subscription-1: https://lists.example/one.txt' 'a.example' 'b.example' \
+    '# subscription-2: https://lists.example/off.txt' 'c.example' \
+    '# subscription-3: https://lists.example/gone.txt' 'd.example' \
+    '## END dnscrypt-proxy-root managed subscriptions' \
+    'after.example' '' > "$MODULE_DIR/config/blocked-names.txt"
+}
+
+test_own_blocklist_rules_are_edited_without_the_subscriptions() {
+  blocklist="$MODULE_DIR/config/blocked-names.txt"
+  write_managed_blocklist
+  managed_before=$(sed -n '/^## BEGIN/,/^## END/p' "$blocklist")
+
+  output=$(run_control get-list own-blocked-names 2>&1)
+  assert_eq 0 "$?" "own rules were not read: $output" || return 1
+  assert_eq "$(printf '%s\n' '# my own' manual.example after.example)" "$output" \
+    "own rules contain something else" || return 1
+
+  output=$(run_control save-list-b64 own-blocked-names "$(host_b64_text 'mine.example
+')" 2>&1)
+  assert_eq 0 "$?" "own rules were not saved: $output" || return 1
+  assert_eq "$(printf '%s\n' mine.example '' "$managed_before")" "$(cat "$blocklist")" \
+    "saving own rules changed the subscriptions" || return 1
+  assert_eq mine.example "$(run_control get-list own-blocked-names 2>&1)" \
+    "own rules were not replaced" || return 1
+
+  output=$(run_control save-list-b64 own-blocked-names '' 2>&1)
+  assert_eq 0 "$?" "own rules could not be cleared: $output" || return 1
+  assert_eq "$managed_before" "$(cat "$blocklist")" \
+    "clearing own rules did not leave exactly the subscriptions" || return 1
+
+  # Older releases wrote the generated rules below their header, without markers.
+  printf '%s\n' manual.example '## Auto-generated from subscriptions on 2026-01-01' old.example > "$blocklist"
+  assert_eq manual.example "$(run_control get-list own-blocked-names 2>&1)" \
+    "an old generated tail was shown as own rules" || return 1
+  run_control save-list-b64 own-blocked-names "$(host_b64_text 'mine.example
+')" >/dev/null 2>&1
+  assert_file_contains "$blocklist" old.example "an old generated tail was lost" || return 1
+
+  printf 'plain.example\n' > "$blocklist"
+  run_control save-list-b64 own-blocked-names "$(host_b64_text 'mine.example
+')" >/dev/null 2>&1
+  assert_eq mine.example "$(cat "$blocklist")" "a list without subscriptions was not replaced"
+}
+
+test_updating_subscriptions_does_not_grow_own_rules() {
+  printf '%s\n' '[{"url":"https://lists.example/one.txt","enabled":true}]' \
+    > "$MODULE_DIR/config/subscriptions.json"
+  chmod 0600 "$MODULE_DIR/config/subscriptions.json"
+  printf 'first.example\n' > "$MOCK_SUBSCRIPTION_PAYLOAD"
+  printf 'manual.example\n' > "$MODULE_DIR/config/blocked-names.txt"
+  run_control apply-subscriptions >/dev/null 2>&1 || fail "the first update failed" || return 1
+  cp "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/first-update"
+  run_control apply-subscriptions >/dev/null 2>&1 || fail "the second update failed" || return 1
+  cmp -s "$MODULE_DIR/config/blocked-names.txt" "$CURRENT_CASE_DIR/first-update" \
+    || fail "updating again changed the own rules"
+}
+
+test_list_summary_counts_rules_per_list_and_subscription() {
+  write_managed_blocklist
+  printf 'ok.example\n' > "$MODULE_DIR/config/allowed-names.txt"
+  printf '# note\n10.0.0.1\n\n10.0.0.2' > "$MODULE_DIR/config/blocked-ips.txt"
+  subscriptions="$MODULE_DIR/config/subscriptions.json"
+  printf '%s\n' '[{"url":"https://lists.example/one.txt","enabled":true},' \
+    '{"enabled":true,"url":"https://lists.example/new.txt?a=1&b=2"},' \
+    '{"url":"https://lists.example/off.txt","enabled":false}]' > "$subscriptions"
+  chmod 0600 "$subscriptions"
+
+  output=$(run_control list-summary 2>&1)
+  assert_eq 0 "$?" "list-summary failed: $output" || return 1
+  assert_json "$output" \
+    'JSON.stringify(stats.own) === JSON.stringify({"blocked-names": 2, "allowed-names": 1, "blocked-ips": 2, "allowed-ips": 0})' \
+    'stats.updated === "2026-08-01" && stats.removed === 1' \
+    'stats.subscriptions.length === 3' \
+    'stats.subscriptions[0].url === "https://lists.example/one.txt" && stats.subscriptions[0].enabled === true && stats.subscriptions[0].rules === 2' \
+    'stats.subscriptions[1].url === "https://lists.example/new.txt?a=1&b=2" && stats.subscriptions[1].rules === null' \
+    'stats.subscriptions[2].enabled === false && stats.subscriptions[2].rules === 1' \
+    || return 1
+
+  # A generated rule that belongs to no subscription goes away with the next update too.
+  printf '%s\n' manual.example '## Auto-generated from subscriptions on 2026-01-01' old.example older.example \
+    > "$MODULE_DIR/config/blocked-names.txt"
+  printf '[]\n' > "$subscriptions"
+  output=$(run_control list-summary 2>&1)
+  assert_json "$output" 'stats.removed === 1 && stats.own["blocked-names"] === 1' || return 1
+
+  # A list nobody can parse must not look like an empty one.
+  printf 'broken\n' > "$subscriptions"
+  output=$(run_control list-summary 2>&1)
+  assert_eq 0 "$?" "list-summary failed with broken subscriptions: $output" || return 1
+  assert_json "$output" 'stats.subscriptions === null && stats.own["allowed-names"] === 1' || return 1
+
+  rm -f "$subscriptions"
+  : > "$MODULE_DIR/config/blocked-names.txt"
+  output=$(run_control list-summary 2>&1)
+  assert_eq 0 "$?" "list-summary failed without subscriptions: $output" || return 1
+  assert_json "$output" \
+    'stats.subscriptions.length === 0 && stats.updated === "" && stats.removed === 0 && stats.own["blocked-names"] === 0'
+}
+
 test_subscription_section_replacement_and_failure_rollback() {
   printf '%s\n' \
     'manual.example' \
@@ -4084,10 +4354,12 @@ test_webui_relative_assets_and_android_source_invariants() {
     return 1
   fi
   asset_count=0
-  asset_paths=$(sed -n 's/.*\(src\|href\)="\.\/\([^"]*\)".*/\2/p' "$index_file")
+  asset_paths=$(sed -n 's/.*\(src\|href\)="\.\/\([^"]*\)".*/\2/p' "$index_file" | sort -u)
   for asset_path in $asset_paths; do
     case "$asset_path" in
       assets/*|icon.svg) ;;
+      # The root manager answers these two requests itself.
+      internal/colors.css|internal/insets.css) continue ;;
       *) fail "unexpected relative WebUI asset path: $asset_path"; return 1 ;;
     esac
     [ -f "$ROOT_DIR/webroot/$asset_path" ] || {
@@ -4099,6 +4371,10 @@ test_webui_relative_assets_and_android_source_invariants() {
   assert_eq 4 "$asset_count" "not all WebUI entry assets were checked" || return 1
   [ ! -d "$ROOT_DIR/webroot/addons" ] || {
     fail "legacy WebUI addons directory is still packaged"
+    return 1
+  }
+  [ ! -e "$ROOT_DIR/webroot/internal" ] || {
+    fail "the module replaces files of the root manager"
     return 1
   }
 
@@ -4306,6 +4582,32 @@ test_listener_contract() {
   done
 }
 
+test_rejected_configuration_is_explained() {
+  sed 's/\r$//' "$MOCK_SOURCE_DIR/dnscrypt-control-daemon" > "$MODULE_DIR/bin/dnscrypt-proxy"
+  chmod 0755 "$MODULE_DIR/bin/dnscrypt-proxy"
+  config="$MODULE_DIR/config/dnscrypt-proxy.toml"
+  printf '%s\n' '[2026-08-27 09:00:00] [FATAL] toml: line 1: an older mistake' > "$MODULE_DIR/logs/control.log"
+  MOCK_DAEMON_START_MODE=config_error
+  export MOCK_DAEMON_START_MODE
+
+  if output=$(run_control save-config-b64 "$(host_b64_file "$config")" 2>&1); then
+    fail "a configuration was saved although dnscrypt-proxy rejects it"
+    return 1
+  fi
+  assert_eq 'dnscrypt-proxy rejected the new configuration (config_error). Original file was kept.
+Unsupported key in configuration file: [invalid_mock_key]' "$output" \
+    "the reason of dnscrypt-proxy is missing or not the last one" || return 1
+  output=$(run_control set-resolvers cloudflare 2>&1)
+  assert_contains "$output" 'original file was kept.
+Unsupported key in configuration file: [invalid_mock_key]' \
+    "a rejected resolver list is not explained" || return 1
+
+  # This is refused before dnscrypt-proxy sees it.
+  sed 's/127.0.0.1:5354/0.0.0.0:5354/' "$config" > "$CURRENT_CASE_DIR/new.toml"
+  output=$(run_control save-config-b64 "$(host_b64_file "$CURRENT_CASE_DIR/new.toml")" 2>&1)
+  assert_contains "$output" 'exactly one listener: 127.0.0.1:5354' "a rejected listener is not explained"
+}
+
 test_listener_repair_existing_config() {
   sed 's/\r$//' "$MOCK_SOURCE_DIR/dnscrypt-control-daemon" > "$MODULE_DIR/bin/dnscrypt-proxy"
   chmod 0755 "$MODULE_DIR/bin/dnscrypt-proxy"
@@ -4377,6 +4679,7 @@ run_case 'portability snapshot cleanup keeps exact path contract' test_query_sna
 run_case 'portability DNS latency uses monotonic time and safe fallback' test_dns_test_monotonic_and_fallback_latency
 
 run_case 'hardening listener contract rejects unsupported and ambiguous listeners' test_listener_contract
+run_case 'a rejected configuration is explained in the words of dnscrypt-proxy' test_rejected_configuration_is_explained
 run_case 'hardening listener valid replacement repairs legacy config' test_listener_repair_existing_config
 run_case 'hardening listener validation covers import preset and resolver writes' test_listener_shared_write_validation
 run_case 'hardening subscription rollback restores exact list and service' test_subscription_restart_transaction
@@ -4399,6 +4702,12 @@ run_case 'subscription JSON schema is strict and multiline-portable' test_subscr
 run_case 'imports validate and transact one complete generation' test_import_schema_generation_validation_and_failure_rollback
 run_case 'save-and-apply restarts or restores the working list' test_save_list_apply_restarts_and_rolls_back_as_one_operation
 run_case 'query stats follow the official TSV fields and emit valid JSON' test_query_stats_matches_official_tsv_contract
+run_case 'query stats of today include the rotated log' test_query_stats_today_includes_the_rotated_log
+run_case 'query stats leave out the checks of the module' test_query_stats_leave_out_the_checks_of_the_module
+run_case 'query stats say whether queries are logged' test_query_stats_says_whether_queries_are_logged
+run_case 'own blocklist rules are edited without the subscriptions' test_own_blocklist_rules_are_edited_without_the_subscriptions
+run_case 'updating subscriptions does not grow own rules' test_updating_subscriptions_does_not_grow_own_rules
+run_case 'list summary counts rules per list and subscription' test_list_summary_counts_rules_per_list_and_subscription
 run_case 'subscription section replacement and failed-download rollback' test_subscription_section_replacement_and_failure_rollback
 run_case 'subscription formats become blocking rules' test_subscription_formats_become_blocking_rules
 run_case 'subscription exceptions follow Adblock priorities' test_subscription_exceptions_and_priorities

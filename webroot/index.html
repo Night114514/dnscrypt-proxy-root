@@ -1,212 +1,387 @@
 <!doctype html>
 <!-- SPDX-FileCopyrightText: 2026 Night114514 -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="color-scheme" content="dark light">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-    <title>DNSCrypt Proxy Root</title>
+    <title>DNSCrypt Proxy</title>
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="./assets/app.css">
+    <!-- The root manager answers these two: its own colours, and the space the system bars need. -->
+    <link rel="stylesheet" href="./internal/colors.css">
+    <link rel="stylesheet" href="./internal/insets.css">
     <script defer src="./assets/bridge.js"></script>
     <script defer src="./assets/app.js"></script>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <button class="icon-button mobile-only" id="menuButton" type="button" aria-label="Open navigation" aria-expanded="false">☰</button>
-        <a class="brand" href="#overview" aria-label="DNSCrypt Proxy Root overview">
-          <span class="brand-mark" aria-hidden="true">D</span>
-          <span><strong>DNSCrypt Proxy Root</strong><small>Control plane</small></span>
-        </a>
-        <div class="topbar-actions">
-          <span class="bridge-state" id="bridgeState" role="status"><span class="dot"></span><span data-i18n="bridge.checking">Checking bridge</span></span>
-          <select class="compact-select" id="languageSelect" aria-label="Language">
-            <option value="en">English</option>
-            <option value="zh-Hant">繁體中文</option>
-            <option value="zh-Hans">简体中文</option>
-          </select>
-          <button class="icon-button" id="themeButton" type="button" aria-label="Toggle color theme">◐</button>
-          <button class="button secondary compact" id="refreshButton" type="button" data-i18n="common.refresh">Refresh</button>
-        </div>
-      </header>
+    <!-- Icons: Material Symbols Rounded, Google, Apache-2.0. -->
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="arrow_back" viewBox="0 -960 960 960"><path d="m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z"/></symbol>
+      <symbol id="refresh" viewBox="0 -960 960 960"><path d="M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-70q0-17 11.5-28.5T760-800q17 0 28.5 11.5T800-760v200q0 17-11.5 28.5T760-520H560q-17 0-28.5-11.5T520-560q0-17 11.5-28.5T560-600h128q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q68 0 124.5-34.5T692-367q8-14 22.5-19.5t29.5-.5q16 5 23 21t-1 30q-41 80-117 128t-169 48Z"/></symbol>
+      <symbol id="home" viewBox="0 -960 960 960"><path d="M240-200h120v-200q0-17 11.5-28.5T400-440h160q17 0 28.5 11.5T600-400v200h120v-360L480-740 240-560v360Zm-80 0v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H560q-17 0-28.5-11.5T520-160v-200h-80v200q0 17-11.5 28.5T400-120H240q-33 0-56.5-23.5T160-200Zm320-270Z"/></symbol>
+      <symbol id="home_fill" viewBox="0 -960 960 960"><path d="M160-200v-360q0-19 8.5-36t23.5-28l240-180q21-16 48-16t48 16l240 180q15 11 23.5 28t8.5 36v360q0 33-23.5 56.5T720-120H600q-17 0-28.5-11.5T560-160v-200q0-17-11.5-28.5T520-400h-80q-17 0-28.5 11.5T400-360v200q0 17-11.5 28.5T360-120H240q-33 0-56.5-23.5T160-200Z"/></symbol>
+      <symbol id="rule" viewBox="0 -960 960 960"><path d="m680-264-76 76q-11 11-28 11t-28-11q-11-11-11-28t11-28l76-76-76-76q-11-11-11-28t11-28q11-11 28-11t28 11l76 76 76-76q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76 76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11l-76-76Zm-26-369 142-142q12-12 28-11.5t28 12.5q11 12 11 28t-11 28L683-548q-12 12-28 12t-28-12l-86-86q-11-11-11-28t11-28q11-11 28-11t28 11l57 57ZM120-360h280q17 0 28.5 11.5T440-320q0 17-11.5 28.5T400-280H120q-17 0-28.5-11.5T80-320q0-17 11.5-28.5T120-360Zm0-320h280q17 0 28.5 11.5T440-640q0 17-11.5 28.5T400-600H120q-17 0-28.5-11.5T80-640q0-17 11.5-28.5T120-680Z"/></symbol>
+      <symbol id="bar_chart" viewBox="0 -960 960 960"><path d="M680-160q-17 0-28.5-11.5T640-200v-200q0-17 11.5-28.5T680-440h80q17 0 28.5 11.5T800-400v200q0 17-11.5 28.5T760-160h-80Zm-240 0q-17 0-28.5-11.5T400-200v-560q0-17 11.5-28.5T440-800h80q17 0 28.5 11.5T560-760v560q0 17-11.5 28.5T520-160h-80Zm-240 0q-17 0-28.5-11.5T160-200v-360q0-17 11.5-28.5T200-600h80q17 0 28.5 11.5T320-560v360q0 17-11.5 28.5T280-160h-80Z"/></symbol>
+      <symbol id="settings" viewBox="0 -960 960 960"><path d="M433-80q-27 0-46.5-18T363-142l-9-66q-13-5-24.5-12T307-235l-62 26q-25 11-50 2t-39-32l-47-82q-14-23-8-49t27-43l53-40q-1-7-1-13.5v-27q0-6.5 1-13.5l-53-40q-21-17-27-43t8-49l47-82q14-23 39-32t50 2l62 26q11-8 23-15t24-12l9-66q4-26 23.5-44t46.5-18h94q27 0 46.5 18t23.5 44l9 66q13 5 24.5 12t22.5 15l62-26q25-11 50-2t39 32l47 82q14 23 8 49t-27 43l-53 40q1 7 1 13.5v27q0 6.5-2 13.5l53 40q21 17 27 43t-8 49l-48 82q-14 23-39 32t-50-2l-60-26q-11 8-23 15t-24 12l-9 66q-4 26-23.5 44T527-80h-94Zm7-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z"/></symbol>
+      <symbol id="settings_fill" viewBox="0 -960 960 960"><path d="M433-80q-27 0-46.5-18T363-142l-9-66q-13-5-24.5-12T307-235l-62 26q-25 11-50 2t-39-32l-47-82q-14-23-8-49t27-43l53-40q-1-7-1-13.5v-27q0-6.5 1-13.5l-53-40q-21-17-27-43t8-49l47-82q14-23 39-32t50 2l62 26q11-8 23-15t24-12l9-66q4-26 23.5-44t46.5-18h94q27 0 46.5 18t23.5 44l9 66q13 5 24.5 12t22.5 15l62-26q25-11 50-2t39 32l47 82q14 23 8 49t-27 43l-53 40q1 7 1 13.5v27q0 6.5-2 13.5l53 40q21 17 27 43t-8 49l-48 82q-14 23-39 32t-50-2l-60-26q-11 8-23 15t-24 12l-9 66q-4 26-23.5 44T527-80h-94Zm49-260q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Z"/></symbol>
+      <symbol id="verified_user" viewBox="0 -960 960 960"><path d="m438-452-56-56q-12-12-28-12t-28 12q-12 12-12 28.5t12 28.5l84 85q12 12 28 12t28-12l170-170q12-12 12-28.5T636-593q-12-12-28.5-12T579-593L438-452Zm42 368q-7 0-13-1t-12-3q-135-45-215-166.5T160-516v-189q0-25 14.5-45t37.5-29l240-90q14-5 28-5t28 5l240 90q23 9 37.5 29t14.5 45v189q0 140-80 261.5T505-88q-6 2-12 3t-13 1Z"/></symbol>
+      <symbol id="swap_horiz" viewBox="0 -960 960 960"><path d="m233-320 75 75q11 11 11 27.5T308-189q-12 12-28.5 12T251-189L108-332q-6-6-8.5-13T97-360q0-8 2.5-15t8.5-13l144-144q12-12 28-11.5t28 12.5q11 12 11.5 28T308-475l-75 75h247q17 0 28.5 11.5T520-360q0 17-11.5 28.5T480-320H233Zm494-240H480q-17 0-28.5-11.5T440-600q0-17 11.5-28.5T480-640h247l-75-75q-11-11-11-27.5t11-28.5q12-12 28.5-12t28.5 12l143 143q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L708-428q-12 12-28 11.5T652-429q-11-12-11.5-28t11.5-28l75-75Z"/></symbol>
+      <symbol id="priority_high" viewBox="0 -960 960 960"><path d="M479.91-89.48q-40.26 0-68.85-28.67-28.58-28.67-28.58-68.93 0-40.27 28.67-68.85 28.67-28.59 68.94-28.59 40.26 0 68.85 28.67 28.58 28.67 28.58 68.94 0 40.26-28.67 68.85-28.67 28.58-68.94 28.58Zm.37-275.04q-36.67 0-62.72-25.99-26.04-25.99-26.04-62.49v-324.52q0-36.5 25.76-62.49Q443.04-866 479.72-866q36.67 0 62.72 25.99 26.04 25.99 26.04 62.49V-453q0 36.5-25.76 62.49-25.76 25.99-62.44 25.99Z"/></symbol>
+      <symbol id="public_off" viewBox="0 -960 960 960"><path d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-62 17-117.5T146-701l-91-91q-12-12-12-28.5T55-849q12-12 28.5-12t28.5 12l736 736q12 12 12 28t-12 28q-12 12-28.5 12T791-57l-90-89q-48 32-103.5 49T480-80Zm-40-82v-78q-33 0-56.5-23.5T360-320v-40L168-552q-3 18-5.5 36t-2.5 36q0 121 79.5 212T440-162Zm440-318q0 45-10 86.5T843-314q-7 14-22.5 18.5T791-299q-14-8-19.5-24t1.5-31q13-30 20-61.5t7-64.5q0-98-54.5-179T600-776v16q0 33-23.5 56.5T520-680h-60v17q0 14-12 19t-22-5L308-767q-18-18-14.5-43t26.5-36q37-17 77-25.5t83-8.5q83 0 156 31.5T763-763q54 54 85.5 127T880-480Z"/></symbol>
+      <symbol id="wifi_off" viewBox="0 -960 960 960"><path d="M762-84 414-434q-31 7-59.5 19T301-386q-21 14-46.5 14.5T212-389q-18-18-16.5-43.5T217-473q23-17 48.5-31t52.5-26l-90-90q-26 14-50.5 29.5T130-557q-20 16-45.5 16T42-559q-18-18-17-43t21-41q22-18 45-34.5t49-30.5l-56-56q-11-11-11-28t11-28q11-11 28-11t28 11l679 679q12 12 12 28.5T819-84q-12 11-28.5 11.5T762-84Zm-282-36q-42 0-71-29.5T380-220q0-42 29-71t71-29q42 0 71 29t29 71q0 41-29 70.5T480-120Zm273-275q-16 16-37.5 15.5T678-396l-10-10-10-10-96-96q-13-13-5-27t28-9q45 11 85.5 31t75.5 47q18 14 20.5 36.5T753-395Zm165-164q-17 18-42 18.5T831-556q-72-59-161.5-91.5T480-680q-21 0-40.5 1.5T400-674q-25 4-45-10.5T331-724q-4-25 11-45t40-24q24-4 48.5-5.5T480-800q125 0 235.5 41.5T914-644q20 17 21 42t-17 43Z"/></symbol>
+      <symbol id="power" viewBox="0 -960 960 960"><path d="M440-480v-320q0-17 11.5-28.5T480-840q17 0 28.5 11.5T520-800v320q0 17-11.5 28.5T480-440q-17 0-28.5-11.5T440-480Zm40 360q-74 0-139.5-28.5T226-226q-49-49-77.5-114.5T120-480q0-69 25.5-132.5T217-726q11-12 28-12t29 12q11 11 10 27.5T272-669q-34 38-53 86.5T200-480q0 116 82 198t198 82q117 0 198.5-82T760-480q0-54-19-103.5T687-671q-11-12-11.5-28t10.5-27q12-12 29-12t28 12q47 50 72 113.5T840-480q0 74-28.5 139.5t-77 114.5q-48.5 49-114 77.5T480-120Z"/></symbol>
+      <symbol id="question_mark" viewBox="0 -960 960 960"><path d="M584-637q0-43-28.5-69T480-732q-29 0-52.5 12.5T387-683q-16 23-43.5 26.5T296-671q-14-13-15.5-32t9.5-36q32-48 81.5-74.5T480-840q97 0 157.5 55T698-641q0 45-19 81t-70 85q-37 35-50 54.5T542-376q-4 24-20.5 40T482-320q-23 0-39.5-15.5T426-374q0-39 17-71.5t57-68.5q51-45 67.5-69.5T584-637ZM480-80q-33 0-56.5-23.5T400-160q0-33 23.5-56.5T480-240q33 0 56.5 23.5T560-160q0 33-23.5 56.5T480-80Z"/></symbol>
+      <symbol id="restart_alt" viewBox="0 -960 960 960"><path d="M393-132q-103-29-168-113.5T160-440q0-57 19-108.5t54-94.5q11-12 27-12.5t29 12.5q11 11 11.5 27T290-586q-24 31-37 68t-13 78q0 81 47.5 144.5T410-209q13 4 21.5 15t8.5 24q0 20-14 31.5t-33 6.5Zm174 0q-19 5-33-7t-14-32q0-12 8.5-23t21.5-15q75-24 122.5-87T720-440q0-100-70-170t-170-70h-3l16 16q11 11 11 28t-11 28q-11 11-28 11t-28-11l-84-84q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l84-84q11-11 28-11t28 11q11 11 11 28t-11 28l-16 16h3q134 0 227 93t93 227q0 109-65 194T567-132Z"/></symbol>
+      <symbol id="stop" viewBox="0 -960 960 960"><path d="M240-320v-320q0-33 23.5-56.5T320-720h320q33 0 56.5 23.5T720-640v320q0 33-23.5 56.5T640-240H320q-33 0-56.5-23.5T240-320Z"/></symbol>
+      <symbol id="play_arrow" viewBox="0 -960 960 960"><path d="M320-273v-414q0-17 12-28.5t28-11.5q5 0 10.5 1.5T381-721l326 207q9 6 13.5 15t4.5 19q0 10-4.5 19T707-446L381-239q-5 3-10.5 4.5T360-233q-16 0-28-11.5T320-273Z"/></symbol>
+      <symbol id="article" viewBox="0 -960 960 960"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0-560v560-560Zm120 480h200q17 0 28.5-11.5T560-320q0-17-11.5-28.5T520-360H320q-17 0-28.5 11.5T280-320q0 17 11.5 28.5T320-280Zm0-160h320q17 0 28.5-11.5T680-480q0-17-11.5-28.5T640-520H320q-17 0-28.5 11.5T280-480q0 17 11.5 28.5T320-440Zm0-160h320q17 0 28.5-11.5T680-640q0-17-11.5-28.5T640-680H320q-17 0-28.5 11.5T280-640q0 17 11.5 28.5T320-600Z"/></symbol>
+      <symbol id="check" viewBox="0 -960 960 960"><path d="m382-373.22 328.83-328.82Q726.78-718 748.43-718q21.66 0 37.61 15.96Q802-686.09 802-664.22t-15.96 37.83L419.61-259.52q-15.96 15.96-37.61 15.96t-37.61-15.96L173.52-430.39q-15.96-15.96-15.74-37.83.22-21.87 16.18-37.82Q189.91-522 211.78-522t37.83 15.96L382-373.22Z"/></symbol>
+      <symbol id="dns" viewBox="0 -960 960 960"><path d="M300-720q-25 0-42.5 17.5T240-660q0 25 17.5 42.5T300-600q25 0 42.5-17.5T360-660q0-25-17.5-42.5T300-720Zm0 400q-25 0-42.5 17.5T240-260q0 25 17.5 42.5T300-200q25 0 42.5-17.5T360-260q0-25-17.5-42.5T300-320ZM160-840h640q17 0 28.5 11.5T840-800v280q0 17-11.5 28.5T800-480H160q-17 0-28.5-11.5T120-520v-280q0-17 11.5-28.5T160-840Zm40 80v200h560v-200H200Zm-40 320h640q17 0 28.5 11.5T840-400v280q0 17-11.5 28.5T800-80H160q-17 0-28.5-11.5T120-120v-280q0-17 11.5-28.5T160-440Zm40 80v200h560v-200H200Zm0-400v200-200Zm0 400v200-200Z"/></symbol>
+      <symbol id="deployed_code" viewBox="0 -960 960 960"><path d="M440-183v-274L200-596v274l240 139Zm80 0 240-139v-274L520-457v274Zm-40-343 237-137-237-137-237 137 237 137ZM160-252q-19-11-29.5-29T120-321v-318q0-22 10.5-40t29.5-29l280-161q19-11 40-11t40 11l280 161q19 11 29.5 29t10.5 40v318q0 22-10.5 40T800-252L520-91q-19 11-40 11t-40-11L160-252Zm320-228Z"/></symbol>
+      <symbol id="memory" viewBox="0 -960 960 960"><path d="M360-400v-160q0-17 11.5-28.5T400-600h160q17 0 28.5 11.5T600-560v160q0 17-11.5 28.5T560-360H400q-17 0-28.5-11.5T360-400Zm80-40h80v-80h-80v80Zm-80 280v-40h-80q-33 0-56.5-23.5T200-280v-80h-40q-17 0-28.5-11.5T120-400q0-17 11.5-28.5T160-440h40v-80h-40q-17 0-28.5-11.5T120-560q0-17 11.5-28.5T160-600h40v-80q0-33 23.5-56.5T280-760h80v-40q0-17 11.5-28.5T400-840q17 0 28.5 11.5T440-800v40h80v-40q0-17 11.5-28.5T560-840q17 0 28.5 11.5T600-800v40h80q33 0 56.5 23.5T760-680v80h40q17 0 28.5 11.5T840-560q0 17-11.5 28.5T800-520h-40v80h40q17 0 28.5 11.5T840-400q0 17-11.5 28.5T800-360h-40v80q0 33-23.5 56.5T680-200h-80v40q0 17-11.5 28.5T560-120q-17 0-28.5-11.5T520-160v-40h-80v40q0 17-11.5 28.5T400-120q-17 0-28.5-11.5T360-160Zm320-120v-400H280v400h400ZM480-480Z"/></symbol>
+      <symbol id="chevron_right" viewBox="0 -960 960 960"><path d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z"/></symbol>
+      <symbol id="expand_more" viewBox="0 -960 960 960"><path d="M480-362q-8 0-15-2.5t-13-8.5L268-557q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-373q-6 6-13 8.5t-15 2.5Z"/></symbol>
+      <symbol id="add" viewBox="0 -960 960 960"><path d="M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z"/></symbol>
+      <symbol id="sync" viewBox="0 -960 960 960"><path d="M240-478q0 45 17 87.5t53 78.5l10 10v-58q0-17 11.5-28.5T360-400q17 0 28.5 11.5T400-360v160q0 17-11.5 28.5T360-160H200q-17 0-28.5-11.5T160-200q0-17 11.5-28.5T200-240h70l-16-14q-52-46-73-105t-21-119q0-94 48-170.5T337-766q14-8 29.5-1t20.5 23q5 15-.5 30T367-691q-58 32-92.5 88.5T240-478Zm480-4q0-45-17-87.5T650-648l-10-10v58q0 17-11.5 28.5T600-560q-17 0-28.5-11.5T560-600v-160q0-17 11.5-28.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720h-70l16 14q49 49 71.5 106.5T800-482q0 94-48 170.5T623-194q-14 8-29.5 1T573-216q-5-15 .5-30t19.5-23q58-32 92.5-88.5T720-482Z"/></symbol>
+      <symbol id="block" viewBox="0 -960 960 960"><path d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q54 0 104-17.5t92-50.5L228-676q-33 42-50.5 92T160-480q0 134 93 227t227 93Zm252-124q33-42 50.5-92T800-480q0-134-93-227t-227-93q-54 0-104 17.5T284-732l448 448Z"/></symbol>
+      <symbol id="check_circle" viewBox="0 -960 960 960"><path d="m424-408-86-86q-11-11-28-11t-28 11q-11 11-11 28t11 28l114 114q12 12 28 12t28-12l226-226q11-11 11-28t-11-28q-11-11-28-11t-28 11L424-408Zm56 328q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></symbol>
+      <symbol id="description" viewBox="0 -960 960 960"><path d="M360-240h240q17 0 28.5-11.5T640-280q0-17-11.5-28.5T600-320H360q-17 0-28.5 11.5T320-280q0 17 11.5 28.5T360-240Zm0-160h240q17 0 28.5-11.5T640-440q0-17-11.5-28.5T600-480H360q-17 0-28.5 11.5T320-440q0 17 11.5 28.5T360-400ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h287q16 0 30.5 6t25.5 17l194 194q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T720-80H240Zm280-560v-160H240v640h480v-440H560q-17 0-28.5-11.5T520-640ZM240-800v200-200 640-640Z"/></symbol>
+      <symbol id="settings_backup_restore" viewBox="0 -960 960 960"><path d="M480-120q-126 0-223-76.5T131-392q-4-15 6-27.5t27-14.5q16-2 29 6t18 24q24 90 99 147t170 57q117 0 198.5-81.5T760-480q0-117-81.5-198.5T480-760q-69 0-129 32t-101 88h70q17 0 28.5 11.5T360-600q0 17-11.5 28.5T320-560H160q-17 0-28.5-11.5T120-600v-160q0-17 11.5-28.5T160-800q17 0 28.5 11.5T200-760v54q51-64 124.5-99T480-840q75 0 140.5 28.5t114 77q48.5 48.5 77 114T840-480q0 75-28.5 140.5t-77 114q-48.5 48.5-114 77T480-120Zm0-280q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Z"/></symbol>
+      <symbol id="troubleshoot" viewBox="0 -960 960 960"><path d="M440-240q-63 0-117.5-22T226-322q-12-11-11-26.5t14-26.5q13-11 30-10.5t30 11.5q32 26 69.5 40t81.5 14q100 0 170-70t70-170q0-100-70-170t-170-70q-83 0-146.5 50T209-623q-5 17-18 30t-30 13q-17 0-27.5-13.5T127-624q23-110 109.5-183T440-880q134 0 227 93t93 227q0 56-18 105.5T692-364l160 160q11 11 11 28t-11 28q-11 11-28 11t-28-11L636-308q-41 32-90.5 50T440-240Zm-13-266 37-115q3-8 9.5-13.5T489-640h24q8 0 14 4t10 11l53 105q13 0 21.5 8.5T620-490q0 13-8.5 21.5T590-460h-18q-8 0-15.5-4.5T545-477l-39-77-44 135q-3 9-10 14t-16 5h-18q-9 0-16.5-5.5T391-420l-57-188-45 128q-3 9-10.5 14.5T261-460H110q-13 0-21.5-8.5T80-490q0-13 8.5-21.5T110-520h130l59-171q3-9 10.5-14t16.5-5h19q10 0 17 6t10 15l55 183Z"/></symbol>
+      <symbol id="contrast" viewBox="0 -960 960 960"><path d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm40-83q119-15 199.5-104.5T800-480q0-123-80.5-212.5T520-797v634Z"/></symbol>
+      <symbol id="translate" viewBox="0 -960 960 960"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></symbol>
+      <symbol id="info" viewBox="0 -960 960 960"><path d="M480-280q17 0 28.5-11.5T520-320v-160q0-17-11.5-28.5T480-520q-17 0-28.5 11.5T440-480v160q0 17 11.5 28.5T480-280Zm0-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z"/></symbol>
+      <symbol id="download" viewBox="0 -960 960 960"><path d="M480-337q-8 0-15-2.5t-13-8.5L308-492q-12-12-11.5-28t11.5-28q12-12 28.5-12.5T365-549l75 75v-286q0-17 11.5-28.5T480-800q17 0 28.5 11.5T520-760v286l75-75q12-12 28.5-11.5T652-548q11 12 11.5 28T652-492L508-348q-6 6-13 8.5t-15 2.5ZM240-160q-33 0-56.5-23.5T160-240v-80q0-17 11.5-28.5T200-360q17 0 28.5 11.5T240-320v80h480v-80q0-17 11.5-28.5T760-360q17 0 28.5 11.5T800-320v80q0 33-23.5 56.5T720-160H240Z"/></symbol>
+      <symbol id="undo" viewBox="0 -960 960 960"><path d="M320-200q-17 0-28.5-11.5T280-240q0-17 11.5-28.5T320-280h244q63 0 109.5-40T720-420q0-60-46.5-100T564-560H312l76 76q11 11 11 28t-11 28q-11 11-28 11t-28-11L188-572q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l144-144q11-11 28-11t28 11q11 11 11 28t-11 28l-76 76h252q97 0 166.5 63T800-420q0 94-69.5 157T564-200H320Z"/></symbol>
+    </svg>
 
-      <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
-        <nav>
-          <button class="nav-item active" type="button" data-view="overview"><span aria-hidden="true">◉</span><span data-i18n="nav.overview">Overview</span></button>
-          <button class="nav-item" type="button" data-view="configuration"><span aria-hidden="true">≡</span><span data-i18n="nav.configuration">Configuration</span></button>
-          <button class="nav-item" type="button" data-view="lists"><span aria-hidden="true">⊘</span><span data-i18n="nav.lists">Managed lists</span></button>
-          <button class="nav-item" type="button" data-view="resolvers"><span aria-hidden="true">⌁</span><span data-i18n="nav.resolvers">Resolvers</span></button>
-          <button class="nav-item" type="button" data-view="diagnostics"><span aria-hidden="true">⌁</span><span data-i18n="nav.diagnostics">Diagnostics</span></button>
-          <button class="nav-item" type="button" data-view="statistics"><span aria-hidden="true">▥</span><span data-i18n="nav.statistics">Statistics</span></button>
-          <button class="nav-item" type="button" data-view="logs"><span aria-hidden="true">▤</span><span data-i18n="nav.logs">Logs</span></button>
-          <button class="nav-item" type="button" data-view="updates"><span aria-hidden="true">↻</span><span data-i18n="nav.updates">Updates</span></button>
-          <button class="nav-item" type="button" data-view="backup"><span aria-hidden="true">⇄</span><span data-i18n="nav.backup">Backup & restore</span></button>
-          <button class="nav-item" type="button" data-view="about"><span aria-hidden="true">i</span><span data-i18n="nav.about">About</span></button>
-        </nav>
-        <div class="sidebar-foot">
-          <span id="sidebarVersion">—</span>
-          <span data-i18n="common.localOnly">Local device only</span>
-        </div>
-      </aside>
-
-      <div class="scrim" id="scrim"></div>
-
-      <main class="content" id="content">
-        <section class="view active" data-view-panel="overview" aria-labelledby="overviewTitle">
-          <div class="page-heading">
-            <div><p class="eyebrow" data-i18n="overview.eyebrow">Runtime truth</p><h1 id="overviewTitle" data-i18n="overview.title">Service overview</h1><p data-i18n="overview.subtitle">Live state reported by the root control script—not inferred by the WebUI.</p></div>
-            <span class="hero-state unknown" id="heroState"><span class="pulse"></span><span data-i18n="common.unknown">Unknown</span></span>
-          </div>
-          <div class="notice warning hidden" id="pendingNotice" role="status">
-            <strong data-i18n="overview.pendingTitle">Canonical changes are pending.</strong>
-            <span data-i18n="overview.pendingBody">Restart the service to publish the saved generation to the daemon.</span>
-          </div>
-          <div class="notice warning hidden" id="ipv6DnsNotice" role="status">
-            <strong data-i18n="overview.ipv6DnsTitle">This network only offers IPv6 DNS.</strong>
-            <span data-i18n="overview.ipv6DnsBody">Strict blocks IPv6 DNS, so apps cannot resolve any name right now. Use another network, or switch to upstream-only, which leaves DNS unprotected.</span>
-          </div>
-          <div class="status-grid" id="statusGrid" aria-live="polite">
-            <article class="metric"><span data-i18n="status.service">Service</span><strong id="statusService">—</strong><small id="statusPid">PID —</small></article>
-            <article class="metric"><span data-i18n="status.health">Health</span><strong id="statusHealth">—</strong><small id="statusLocalDns">Local DNS —</small></article>
-            <article class="metric"><span data-i18n="status.mode">DNS mode</span><strong id="statusMode">—</strong><small id="statusFirewall">Firewall —</small></article>
-            <article class="metric"><span data-i18n="status.upstream">Upstream</span><strong id="statusUpstream">—</strong><small id="statusApply">Apply —</small></article>
-          </div>
-          <div class="two-column">
-            <article class="panel">
-              <div class="panel-heading"><div><h2 data-i18n="overview.serviceActions">Service actions</h2><p data-i18n="overview.serviceHelp">Lifecycle operations are serialized by the backend lock.</p></div></div>
-              <div class="button-row">
-                <button class="button primary" type="button" data-control-action="start" data-i18n="action.start">Start</button>
-                <button class="button secondary" type="button" data-control-action="restart" data-i18n="action.restart">Restart</button>
-                <button class="button danger" type="button" data-control-action="stop" data-i18n="action.stop">Stop</button>
+    <div class="app">
+      <main class="pages">
+        <section class="page" data-page="overview" aria-labelledby="overviewTitle">
+          <header class="top">
+            <h1 id="overviewTitle">DNSCrypt Proxy</h1>
+            <button class="icon-btn" id="refreshButton" type="button" aria-label="Refresh" data-i18n-label="refresh"><svg class="i"><use href="#refresh"></use></svg></button>
+          </header>
+          <div class="body">
+            <section class="hero" id="hero">
+              <div class="state">
+                <p class="headline" role="status"><span id="heroLine1"></span><span id="heroLine2"></span></p>
+                <div class="shape" aria-hidden="true">
+                  <svg viewBox="-66 -66 132 132"><path id="heroShape"></path></svg>
+                  <svg class="i glyph"><use id="heroGlyph" href="#question_mark"></use></svg>
+                </div>
               </div>
-            </article>
-            <article class="panel">
-              <div class="panel-heading"><div><h2 data-i18n="overview.integrationMode">Android DNS integration</h2><p data-i18n="overview.integrationHelp">Strict redirects device DNS; upstream-only leaves global routing unchanged.</p></div></div>
-              <div class="segmented" role="group" aria-label="DNS integration mode">
-                <button type="button" data-dns-mode="strict">Strict</button>
-                <button type="button" data-dns-mode="upstream_only">Upstream only</button>
+              <p class="lead" id="heroText"></p>
+              <div class="group" id="heroActions"></div>
+            </section>
+
+            <div id="overviewDetails">
+              <h2 data-i18n="today">Today</h2>
+              <section class="card">
+                <div class="figures">
+                  <p><strong id="todayBlocked">–</strong><span><i class="key hit"></i><span data-i18n="blocked">Blocked</span> <b id="todayRate"></b></span></p>
+                  <p><strong id="todayQueries">–</strong><span><i class="key"></i><span data-i18n="queries">DNS queries</span></span></p>
+                </div>
+                <div class="chart" id="todayChart" role="img"></div>
+                <p class="reading" id="todayReading"></p>
+              </section>
+
+              <h2 id="modeTitle" data-i18n="mode">DNS mode</h2>
+              <div class="toggle" role="radiogroup" aria-labelledby="modeTitle">
+                <label><input type="radio" name="mode" value="strict"><span><svg class="i"><use href="#check"></use></svg><span data-i18n="strict">Strict</span></span></label>
+                <label><input type="radio" name="mode" value="upstream_only"><span><svg class="i"><use href="#check"></use></svg><span data-i18n="upstreamOnly">Upstream only</span></span></label>
               </div>
-            </article>
-          </div>
-          <article class="panel details-panel">
-            <div class="panel-heading"><div><h2 data-i18n="overview.runtimeDetails">Runtime details</h2><p data-i18n="overview.runtimeDetailsHelp">Useful evidence when diagnosing a failed start or policy fault.</p></div></div>
-            <dl class="details" id="runtimeDetails">
-              <div><dt data-i18n="detail.manager">Manager</dt><dd id="detailManager">—</dd></div>
-              <div><dt data-i18n="detail.version">Daemon version</dt><dd id="detailVersion">—</dd></div>
-              <div><dt data-i18n="detail.uid">Runtime UID</dt><dd id="detailUid">—</dd></div>
-              <div><dt data-i18n="detail.listener">TCP + UDP listener</dt><dd id="detailListener">—</dd></div>
-              <div><dt data-i18n="detail.failure">Last start failure</dt><dd id="detailFailure">—</dd></div>
-              <div><dt data-i18n="detail.config">Canonical config</dt><dd id="detailConfig">—</dd></div>
-            </dl>
-          </article>
-        </section>
+              <p class="support" id="modeHelp"></p>
 
-        <section class="view" data-view-panel="configuration" aria-labelledby="configurationTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="configuration.eyebrow">Canonical TOML</p><h1 id="configurationTitle" data-i18n="configuration.title">Configuration editor</h1><p data-i18n="configuration.subtitle">The backend enforces UID 3003 and validates the staged file before replacing the canonical copy.</p></div></div>
-          <div class="notice info"><strong data-i18n="configuration.pendingTitle">Save is not apply.</strong><span data-i18n="configuration.pendingBody">A successful save remains pending until the next successful restart.</span></div>
-          <article class="panel editor-panel">
-            <div class="toolbar"><span class="file-label">dnscrypt-proxy.toml</span><span id="configDirty" class="dirty-state" data-i18n="common.clean">Clean</span></div>
-            <textarea id="configEditor" class="code-editor tall" spellcheck="false" autocomplete="off" aria-label="dnscrypt-proxy TOML"></textarea>
-            <div class="button-row end"><button class="button secondary" id="loadConfigButton" type="button" data-i18n="action.reloadCanonical">Reload canonical</button><button class="button primary" id="saveConfigButton" type="button" data-i18n="action.savePending">Save (pending)</button><button class="button secondary" id="saveRestartConfigButton" type="button" data-i18n="action.saveRestart">Save & restart</button></div>
-          </article>
-        </section>
-
-        <section class="view" data-view-panel="lists" aria-labelledby="listsTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="lists.eyebrow">Root-owned source of truth</p><h1 id="listsTitle" data-i18n="lists.title">Managed lists</h1><p data-i18n="lists.subtitle">Reads and writes go through the validated backend; no WebUI path is read directly.</p></div></div>
-          <article class="panel editor-panel">
-            <div class="toolbar wrap">
-              <label><span data-i18n="lists.kind">List</span><select id="listKind"><option value="blocked-names">blocked-names.txt</option><option value="allowed-names">allowed-names.txt</option><option value="blocked-ips">blocked-ips.txt</option><option value="allowed-ips">allowed-ips.txt</option></select></label>
-              <span class="dirty-state" id="listDirty" data-i18n="common.clean">Clean</span>
+              <h2 data-i18n="service">Service</h2>
+              <div class="list">
+                <a class="row" href="#resolvers"><svg class="i"><use href="#dns"></use></svg><span><b data-i18n="resolvers">Resolvers</b><small id="resolversSummary">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+                <a class="row" href="#updates"><svg class="i"><use href="#deployed_code"></use></svg><span><b id="versionLine">dnscrypt-proxy</b><small id="updateSummary">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+                <div class="fold-row">
+                  <button class="row" id="processButton" type="button" aria-expanded="false" aria-controls="processDetails"><svg class="i"><use href="#memory"></use></svg><span><b data-i18n="process">Process</b><small id="processLine">–</small></span><svg class="i turn"><use href="#expand_more"></use></svg></button>
+                  <div class="fold" id="processDetails"><dl class="facts" id="processFacts"></dl></div>
+                </div>
+              </div>
             </div>
-            <textarea id="listEditor" class="code-editor tall" spellcheck="false" autocomplete="off" aria-label="Managed list"></textarea>
-            <div class="button-row end"><button class="button secondary" id="loadListButton" type="button" data-i18n="action.reloadCanonical">Reload canonical</button><button class="button secondary" id="saveListButton" type="button" data-i18n="action.savePending">Save (pending)</button><button class="button primary" id="applyListButton" type="button" data-i18n="action.saveApply">Save + apply</button></div>
-            <p class="fine-print" data-i18n="lists.applyHelp">Save + apply requires no existing pending generation. It restarts a running daemon and restores the previous working list if the new generation fails.</p>
-          </article>
-          <article class="panel">
-            <div class="panel-heading"><div><h2 data-i18n="lists.subscriptions">Blocklist subscriptions</h2><p data-i18n="lists.subscriptionsHelp">Strict JSON array of objects containing exactly an HTTPS url and boolean enabled field. Downloads are merged into the marked managed section. Hosts files, Adblock domain rules (||example.com^) and plain domain lists are supported; other syntax is skipped and counted.</p></div></div>
-            <textarea id="subscriptionsEditor" class="code-editor medium" spellcheck="false" aria-label="Subscriptions JSON"></textarea>
-            <div class="button-row end"><button class="button secondary" id="loadSubscriptionsButton" type="button" data-i18n="common.load">Load</button><button class="button secondary" id="saveSubscriptionsButton" type="button" data-i18n="common.save">Save</button><button class="button primary" id="applySubscriptionsButton" type="button" data-i18n="action.downloadMerge">Download & merge</button></div>
-            <pre class="result" id="subscriptionsResult" aria-live="polite"></pre>
-          </article>
-        </section>
-
-        <section class="view" data-view-panel="resolvers" aria-labelledby="resolversTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="resolvers.eyebrow">Upstream selection</p><h1 id="resolversTitle" data-i18n="resolvers.title">Resolvers & presets</h1><p data-i18n="resolvers.subtitle">Resolver changes are validated and applied through a controlled restart.</p></div></div>
-          <div class="preset-grid">
-            <article class="panel preset"><span class="preset-icon amber">⚡</span><h2>Fastest</h2><p data-i18n="resolvers.fastest">Curated low-latency / non-filtering-oriented candidates.</p><button class="button secondary" type="button" data-preset="fastest" data-i18n="action.applyPreset">Apply preset</button></article>
-            <article class="panel preset"><span class="preset-icon green">◆</span><h2>Privacy</h2><p data-i18n="resolvers.privacy">DNSCrypt metadata filtering: advertised no-logging and DNSSEC properties; incompatible resolvers skipped.</p><button class="button secondary" type="button" data-preset="privacy" data-i18n="action.applyPreset">Apply preset</button></article>
-            <article class="panel preset"><span class="preset-icon blue">●</span><h2>Family</h2><p data-i18n="resolvers.family">Curated family-filtering resolvers.</p><button class="button secondary" type="button" data-preset="family" data-i18n="action.applyPreset">Apply preset</button></article>
           </div>
-          <article class="panel">
-            <div class="panel-heading"><div><h2 data-i18n="resolvers.custom">Custom resolver names</h2><p data-i18n="resolvers.customHelp">Comma-separated names from the configured dnscrypt-proxy sources.</p></div><span class="badge" id="currentPreset">custom</span></div>
-            <textarea id="resolverEditor" class="code-editor small" spellcheck="false" placeholder="cloudflare, quad9-dnscrypt-ip4-filter-pri"></textarea>
-            <div class="button-row end"><button class="button secondary" id="loadResolversButton" type="button" data-i18n="common.load">Load</button><button class="button secondary" id="pingResolversButton" type="button" data-i18n="action.measure">Measure</button><button class="button primary" id="saveResolversButton" type="button" data-i18n="action.applyRestart">Apply & restart</button></div>
-            <pre class="result compact-result" id="resolverResult" aria-live="polite"></pre>
-          </article>
         </section>
 
-        <section class="view" data-view-panel="diagnostics" aria-labelledby="diagnosticsTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="diagnostics.eyebrow">Bounded checks</p><h1 id="diagnosticsTitle" data-i18n="diagnostics.title">DNS diagnostics</h1><p data-i18n="diagnostics.subtitle">These are targeted device checks, not a universal privacy certification.</p></div></div>
-          <div class="two-column">
-            <article class="panel">
-              <div class="panel-heading"><div><h2 data-i18n="diagnostics.query">Resolver comparison</h2><p data-i18n="diagnostics.queryHelp">Compares the local listener with a named DNS destination under the currently selected Android policy.</p></div></div>
-              <label class="field"><span data-i18n="diagnostics.domain">Domain</span><input id="diagnosticDomain" value="dns.google" inputmode="url" autocomplete="off"></label>
-              <div class="button-row"><button class="button primary" id="runDnsTestButton" type="button" data-i18n="action.runTest">Run test</button></div>
-              <div class="scope-callout hidden" id="comparisonScope"></div>
-              <pre class="result" id="dnsTestResult" aria-live="polite"></pre>
-            </article>
-            <article class="panel">
-              <div class="panel-heading"><div><h2 data-i18n="diagnostics.leak">Sampled routing check</h2><p data-i18n="diagnostics.leakHelp">Triggers four random lookups and samples configured query/NX logs.</p></div></div>
-              <div class="notice warning"><span data-i18n="diagnostics.leakLimit">This check covers only this app-triggered sample. It cannot prove every app uses DNSCrypt, and it is not applicable to global routing in upstream-only mode.</span></div>
-              <div class="button-row"><button class="button primary" id="runLeakTestButton" type="button" data-i18n="action.runSample">Run sampled check</button></div>
-              <pre class="result" id="leakTestResult" aria-live="polite"></pre>
-            </article>
+        <section class="page" data-page="lists" aria-labelledby="listsTitle">
+          <header class="top">
+            <h1 id="listsTitle" data-i18n="lists">Lists</h1>
+          </header>
+          <div class="body">
+            <h2 data-i18n="subscriptions">Blocklist subscriptions</h2>
+            <div class="list" id="subscriptionList"></div>
+            <button class="btn filled wide" id="updateSubscriptionsButton" type="button"><svg class="i"><use href="#sync"></use></svg><span data-i18n="updateSubscriptions">Update subscriptions</span></button>
+            <p class="support" id="subscriptionsResult" role="status"></p>
+
+            <h2 data-i18n="ownRules">My rules</h2>
+            <div class="list">
+              <a class="row" href="#list/own-blocked-names"><svg class="i"><use href="#block"></use></svg><span><b data-i18n="blockedNames">Blocked domains</b><small data-count="blocked-names">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#list/allowed-names"><svg class="i"><use href="#check_circle"></use></svg><span><b data-i18n="allowedNames">Allowed domains</b><small data-count="allowed-names">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#list/blocked-ips"><svg class="i"><use href="#block"></use></svg><span><b data-i18n="blockedIps">Blocked IP addresses</b><small data-count="blocked-ips">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#list/allowed-ips"><svg class="i"><use href="#check_circle"></use></svg><span><b data-i18n="allowedIps">Allowed IP addresses</b><small data-count="allowed-ips">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+            </div>
           </div>
-          <article class="panel">
-            <div class="panel-heading"><div><h2 data-i18n="diagnostics.protocol">Protocol status</h2><p data-i18n="diagnostics.protocolHelp">Configured protocol mix and last recorded upstream reachability.</p></div><button class="button secondary compact" id="protocolStatusButton" type="button" data-i18n="common.refresh">Refresh</button></div>
-            <pre class="result compact-result" id="protocolResult" aria-live="polite"></pre>
-          </article>
         </section>
 
-        <section class="view" data-view-panel="statistics" aria-labelledby="statisticsTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="statistics.eyebrow">Configured query log</p><h1 id="statisticsTitle" data-i18n="statistics.title">Query statistics</h1><p data-i18n="statistics.subtitle">Parsed from valid dnscrypt-proxy TSV rows; malformed rows are ignored.</p></div><button class="button secondary" id="statsRefreshButton" type="button" data-i18n="common.refresh">Refresh</button></div>
-          <div class="status-grid stats-grid"><article class="metric"><span data-i18n="statistics.total">Total queries</span><strong id="statsTotal">—</strong></article><article class="metric"><span data-i18n="statistics.blocked">Blocked</span><strong id="statsBlocked">—</strong></article><article class="metric"><span data-i18n="statistics.rate">Block rate</span><strong id="statsRate">—</strong></article><article class="metric"><span data-i18n="statistics.unique">Unique domains</span><strong id="statsUnique">—</strong></article></div>
-          <div class="two-column"><article class="panel"><h2 data-i18n="statistics.topDomains">Top domains</h2><div class="rank-list" id="topDomains"></div></article><article class="panel"><h2 data-i18n="statistics.topBlocked">Top blocked</h2><div class="rank-list" id="topBlocked"></div></article></div>
-        </section>
-
-        <section class="view" data-view-panel="logs" aria-labelledby="logsTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="logs.eyebrow">Bounded log reader</p><h1 id="logsTitle" data-i18n="logs.title">Service logs</h1><p data-i18n="logs.subtitle">The backend rejects unsafe paths and caps the requested line count.</p></div><div class="button-row"><select id="logLines" class="compact-select" aria-label="Log lines"><option>80</option><option selected>160</option><option>500</option><option>1000</option></select><button class="button secondary" id="logsRefreshButton" type="button" data-i18n="common.refresh">Refresh</button><button class="button secondary" id="logsExportButton" type="button" data-i18n="action.exportLogs">Export logs</button><label class="switch"><input type="checkbox" role="switch" id="logsAutoRefresh"><span data-i18n="logs.autoRefresh">Auto refresh</span></label></div></div>
-          <article class="panel terminal-panel"><pre class="terminal" id="logsResult"></pre></article>
-        </section>
-
-        <section class="view" data-view-panel="updates" aria-labelledby="updatesTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="updates.eyebrow">Verified upstream binary</p><h1 id="updatesTitle" data-i18n="updates.title">dnscrypt-proxy updates</h1><p data-i18n="updates.subtitle">The updater verifies the release asset digest, binary version, config check, and atomic rollback path.</p></div></div>
-          <article class="panel update-hero"><div><span class="label" data-i18n="updates.installed">Installed daemon</span><strong id="installedVersion">—</strong><p id="updateSummary">—</p></div><div class="button-row"><button class="button secondary" id="checkUpdateButton" type="button" data-i18n="action.checkUpdate">Check</button><button class="button primary" id="installUpdateButton" type="button" data-i18n="action.installUpdate">Check & install</button></div></article>
-          <pre class="result" id="updateResult" aria-live="polite"></pre>
-        </section>
-
-        <section class="view" data-view-panel="backup" aria-labelledby="backupTitle">
-          <div class="page-heading"><div><p class="eyebrow" data-i18n="backup.eyebrow">Generation manifest v2</p><h1 id="backupTitle" data-i18n="backup.title">Backup & restore</h1><p data-i18n="backup.subtitle">Exports TOML, four managed lists, and subscriptions as one strict manifest.</p></div></div>
-          <div class="two-column">
-            <article class="panel"><div class="panel-heading"><div><h2 data-i18n="backup.export">Export generation</h2><p data-i18n="backup.exportHelp">Download a local JSON backup. Android DNS integration mode is intentionally not changed by imports.</p></div></div><button class="button primary" id="exportButton" type="button" data-i18n="action.downloadBackup">Download backup</button></article>
-            <article class="panel"><div class="panel-heading"><div><h2 data-i18n="backup.import">Import generation</h2><p data-i18n="backup.importHelp">The complete staged generation must validate before any canonical file changes.</p></div></div><input id="importFile" type="file" accept="application/json,.json"><div class="button-row"><button class="button danger" id="importButton" type="button" data-i18n="action.validateImport">Validate & import</button></div></article>
+        <section class="page" data-page="statistics" aria-labelledby="statisticsTitle">
+          <header class="top">
+            <h1 id="statisticsTitle" data-i18n="statistics">Statistics</h1>
+            <button class="icon-btn" id="statisticsRefreshButton" type="button" aria-label="Refresh" data-i18n-label="refresh"><svg class="i"><use href="#refresh"></use></svg></button>
+          </header>
+          <div class="body">
+            <div class="toggle" role="radiogroup" aria-label="Period" data-i18n-label="period">
+              <label><input type="radio" name="range" value="today" checked><span><svg class="i"><use href="#check"></use></svg><span data-i18n="today">Today</span></span></label>
+              <label><input type="radio" name="range" value="all"><span><svg class="i"><use href="#check"></use></svg><span data-i18n="all">All</span></span></label>
+            </div>
+            <p class="support" id="statisticsSince"></p>
+            <section class="card">
+              <div class="figures">
+                <p><strong id="statsBlocked">–</strong><span><i class="key hit"></i><span data-i18n="blocked">Blocked</span></span></p>
+                <p><strong id="statsQueries">–</strong><span><i class="key"></i><span data-i18n="queries">DNS queries</span></span></p>
+                <p><strong id="statsRate">–</strong><span data-i18n="blockRate">Block rate</span></p>
+                <p><strong id="statsUnique">–</strong><span data-i18n="uniqueDomains">Different domains</span></p>
+              </div>
+              <div class="chart" id="statsChart" role="img"></div>
+              <p class="reading" id="statsReading"></p>
+            </section>
+            <h2 data-i18n="topBlocked">Blocked most</h2>
+            <ol class="ranks" id="topBlocked"></ol>
+            <h2 data-i18n="topQueried">Queried most</h2>
+            <ol class="ranks" id="topQueried"></ol>
           </div>
-          <div class="notice warning"><strong data-i18n="backup.pendingTitle">Imported data remains pending.</strong><span data-i18n="backup.pendingBody">Review the result, then restart to apply it. Failed commits restore the complete previous generation.</span></div>
-          <pre class="result" id="backupResult" aria-live="polite"></pre>
         </section>
 
-        <section class="view" data-view-panel="about" aria-labelledby="aboutTitle">
-          <div class="page-heading"><div><p class="eyebrow" id="aboutVersion">—</p><h1 id="aboutTitle" data-i18n="about.title">About this control plane</h1><p data-i18n="about.subtitle">A dependency-free, reproducible WebUI for the dnscrypt-proxy-root Android module.</p></div></div>
-          <div class="two-column"><article class="panel"><h2 data-i18n="about.security">Security boundary</h2><p data-i18n="about.securityBody">The WebUI requests allowlisted actions. The root shell remains responsible for validation, locking, ownership checks, and rollback.</p></article><article class="panel"><h2 data-i18n="about.license">Licensing</h2><p data-i18n="about.licenseBody">© 2026 Night114514. Free software under the GNU AGPL, version 3 or later, with no warranty. Source code: github.com/Night114514/dnscrypt-proxy-root. The license text and third-party notices are in the module folder.</p></article></div>
-          <article class="panel"><h2 data-i18n="about.deviceEvidence">Device evidence</h2><p data-i18n="about.deviceEvidenceBody">Desktop shell tests do not substitute for physical-device acceptance. A dated Xiaomi 14T Pro / KernelSU report is published, with deliberately limited scope.</p></article>
+        <section class="page" data-page="settings" aria-labelledby="settingsTitle">
+          <header class="top">
+            <h1 id="settingsTitle" data-i18n="settings">Settings</h1>
+          </header>
+          <div class="body">
+            <h2>DNS</h2>
+            <div class="list">
+              <a class="row" href="#resolvers"><svg class="i"><use href="#dns"></use></svg><span><b data-i18n="resolvers">Resolvers</b><small data-i18n="resolversRow">Who answers your DNS queries</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#configuration"><svg class="i"><use href="#description"></use></svg><span><b data-i18n="configuration">Configuration file</b><small>dnscrypt-proxy.toml</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+            </div>
+            <h2 data-i18n="maintenance">Maintenance</h2>
+            <div class="list">
+              <a class="row" href="#updates"><svg class="i"><use href="#deployed_code"></use></svg><span><b data-i18n="updates">Updates</b><small data-i18n="updatesRow">Version of dnscrypt-proxy</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#backup"><svg class="i"><use href="#settings_backup_restore"></use></svg><span><b data-i18n="backup">Backup and restore</b><small data-i18n="backupRow">Configuration, lists and subscriptions</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#logs"><svg class="i"><use href="#article"></use></svg><span><b data-i18n="logs">Logs</b><small data-i18n="logsRow">What the service did</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+              <a class="row" href="#diagnostics"><svg class="i"><use href="#troubleshoot"></use></svg><span><b data-i18n="diagnostics">Diagnostics</b><small data-i18n="diagnosticsRow">Test whether DNS works</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+            </div>
+            <h2 data-i18n="interface">Interface</h2>
+            <div class="list">
+              <a class="row" href="#settings!appearance"><svg class="i"><use href="#contrast"></use></svg><span><b data-i18n="appearance">Appearance</b><small id="appearanceValue"></small></span></a>
+              <a class="row" href="#settings!language"><svg class="i"><use href="#translate"></use></svg><span><b data-i18n="language">Language</b><small id="languageValue"></small></span></a>
+              <a class="row" href="#about"><svg class="i"><use href="#info"></use></svg><span><b data-i18n="about">About</b><small id="moduleVersion">–</small></span><svg class="i"><use href="#chevron_right"></use></svg></a>
+            </div>
+          </div>
+        </section>
+
+        <section class="page sub" data-page="resolvers" data-parent="settings" aria-labelledby="resolversTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="resolversTitle" data-i18n="resolvers">Resolvers</h1>
+          </header>
+          <div class="body">
+            <h2 data-i18n="inUse">In use</h2>
+            <ul class="ranks" id="resolverList"></ul>
+            <p class="support" id="resolverNote"></p>
+            <h2 id="chooseTitle" data-i18n="choose">Choose</h2>
+            <div class="list" role="radiogroup" aria-labelledby="chooseTitle">
+              <label class="row"><input class="radio" type="radio" name="preset" value="fastest"><span><b data-i18n="fastest">Fastest</b><small data-i18n="fastestText">Curated low-latency resolvers that do not aim to filter: Cloudflare, Google and NextDNS.</small></span></label>
+              <label class="row"><input class="radio" type="radio" name="preset" value="privacy"><span><b data-i18n="privacy">Privacy</b><small data-i18n="privacyText">All DNSCrypt resolvers that are advertised as no-logging with DNSSEC, through anonymizing relays.</small></span></label>
+              <label class="row"><input class="radio" type="radio" name="preset" value="family"><span><b data-i18n="family">Family</b><small data-i18n="familyText">Curated resolvers that filter adult content: Cloudflare, AdGuard and CleanBrowsing.</small></span></label>
+              <label class="row"><input class="radio" type="radio" name="preset" value="custom"><span><b data-i18n="custom">Custom</b><small data-i18n="customText">Names from the public DNSCrypt resolver list</small></span></label>
+            </div>
+            <label class="field" id="resolverNamesField"><span data-i18n="resolverNames">Resolver names, separated by commas</span><textarea id="resolverNames" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></label>
+            <button class="btn filled wide" id="applyResolversButton" type="button"><span data-i18n="apply">Apply</span></button>
+            <p class="support" id="resolversResult" role="status"></p>
+          </div>
+        </section>
+
+        <section class="page sub fill" data-page="editor" data-parent="lists" aria-labelledby="editorTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="editorTitle"></h1>
+            <button class="icon-btn" id="revertButton" type="button" aria-label="Discard my changes" data-i18n-label="revert"><svg class="i"><use href="#undo"></use></svg></button>
+          </header>
+          <div class="body">
+            <p class="support" id="editorHelp"></p>
+            <textarea class="code" id="editorText" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="editorTitle"></textarea>
+            <p class="support" id="editorResult" role="status"></p>
+            <div class="group">
+              <button class="btn tonal" id="saveOnlyButton" type="button"><span data-i18n="saveOnly">Save only</span></button>
+              <button class="btn filled" id="saveApplyButton" type="button"><span data-i18n="saveApply">Save and apply</span></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="page sub" data-page="updates" data-parent="settings" aria-labelledby="updatesTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="updatesTitle" data-i18n="updates">Updates</h1>
+          </header>
+          <div class="body">
+            <section class="card version">
+              <p>dnscrypt-proxy</p>
+              <strong id="installedVersion">–</strong>
+              <p id="updateState" role="status"></p>
+              <div class="group">
+                <button class="btn tonal" id="checkUpdateButton" type="button"><span data-i18n="checkUpdate">Check for updates</span></button>
+                <button class="btn filled" id="installUpdateButton" type="button"><span id="installUpdateLabel"></span></button>
+              </div>
+            </section>
+            <p class="support" data-i18n="updatesText">The module also checks after every start, at most once every 24 hours, and installs new versions itself. If a new version does not start, the old one comes back.</p>
+          </div>
+        </section>
+
+        <section class="page sub" data-page="backup" data-parent="settings" aria-labelledby="backupTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="backupTitle" data-i18n="backup">Backup and restore</h1>
+          </header>
+          <div class="body">
+            <section class="card">
+              <h2 data-i18n="export">Export</h2>
+              <p data-i18n="exportText">One file with the configuration, your four lists and the subscriptions. The DNS mode is not part of it.</p>
+              <button class="btn filled wide" id="exportButton" type="button"><svg class="i"><use href="#download"></use></svg><span data-i18n="exportButton">Save a backup</span></button>
+            </section>
+            <section class="card">
+              <h2 data-i18n="import">Restore</h2>
+              <p data-i18n="importText">The file is checked completely before anything changes. If that fails, everything stays as it is.</p>
+              <label class="btn tonal wide" id="importLabel"><input id="importFile" type="file" accept="application/json,.json"><svg class="i"><use href="#settings_backup_restore"></use></svg><span data-i18n="importButton">Choose a backup</span></label>
+            </section>
+            <p class="support" id="backupResult" role="status"></p>
+            <button class="btn filled wide" id="backupRestartButton" type="button" hidden><svg class="i"><use href="#restart_alt"></use></svg><span data-i18n="restart">Restart</span></button>
+          </div>
+        </section>
+
+        <section class="page sub fill" data-page="logs" data-parent="settings" aria-labelledby="logsTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="logsTitle" data-i18n="logs">Logs</h1>
+            <button class="icon-btn" id="logsRefreshButton" type="button" aria-label="Refresh" data-i18n-label="refresh"><svg class="i"><use href="#refresh"></use></svg></button>
+            <button class="icon-btn" id="logsExportButton" type="button" aria-label="Export logs" data-i18n-label="exportLogs"><svg class="i"><use href="#download"></use></svg></button>
+          </header>
+          <div class="body">
+            <div class="toggle small" role="radiogroup" aria-label="Log" data-i18n-label="logs">
+              <label><input type="radio" name="log" value="service" checked><span data-i18n="service">Service</span></label>
+              <label><input type="radio" name="log" value="update"><span data-i18n="updates">Updates</span></label>
+              <label><input type="radio" name="log" value="control"><span data-i18n="control">Control</span></label>
+            </div>
+            <div class="controls">
+              <label><span data-i18n="lines">Lines</span><select id="logLines"><option>80</option><option selected>160</option><option>500</option><option>1000</option></select></label>
+              <label><span data-i18n="autoRefresh">Auto refresh</span><input class="switch" id="logsAutoRefresh" type="checkbox" role="switch"></label>
+            </div>
+            <pre class="code" id="logsResult" tabindex="0" aria-labelledby="logsTitle"></pre>
+          </div>
+        </section>
+
+        <section class="page sub" data-page="diagnostics" data-parent="settings" aria-labelledby="diagnosticsTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="diagnosticsTitle" data-i18n="diagnostics">Diagnostics</h1>
+          </header>
+          <div class="body">
+            <section class="card">
+              <h2 data-i18n="sample">Does DNS go through the module?</h2>
+              <p data-i18n="sampleText">Looks up four random names and checks whether the module saw them. It cannot prove that every app uses it: some apps bring their own DNS.</p>
+              <div class="result" id="sampleResult" role="status"></div>
+              <button class="btn tonal wide" id="sampleButton" type="button"><span data-i18n="sampleButton">Check</span></button>
+            </section>
+            <section class="card">
+              <h2 data-i18n="compare">Compare answers</h2>
+              <p data-i18n="compareText">Asks the module and 9.9.9.9 for the same domain.</p>
+              <label class="field"><span data-i18n="domain">Domain</span><input id="compareDomain" value="dns.google" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+              <div class="result" id="compareResult" role="status"></div>
+              <button class="btn tonal wide" id="compareButton" type="button"><span data-i18n="compareButton">Compare</span></button>
+            </section>
+            <section class="card">
+              <h2 data-i18n="connection">Connection</h2>
+              <p data-i18n="connectionText">Which protocols are allowed, and whether the module gets an answer right now.</p>
+              <div class="result" id="connectionResult" role="status"></div>
+              <button class="btn tonal wide" id="connectionButton" type="button"><span data-i18n="sampleButton">Check</span></button>
+            </section>
+          </div>
+        </section>
+
+        <section class="page sub" data-page="about" data-parent="settings" aria-labelledby="aboutTitle">
+          <header class="top">
+            <button class="icon-btn" type="button" data-back aria-label="Back" data-i18n-label="back"><svg class="i"><use href="#arrow_back"></use></svg></button>
+            <h1 id="aboutTitle" data-i18n="about">About</h1>
+          </header>
+          <div class="body">
+            <section class="card">
+              <img class="logo" src="./icon.svg" alt="" width="56" height="56">
+              <p class="name">DNSCrypt Proxy Root</p>
+              <dl class="facts" id="aboutFacts"></dl>
+            </section>
+            <section class="card">
+              <h2 data-i18n="license">License</h2>
+              <p data-i18n="licenseText">© 2026 Night114514. Free software under the GNU AGPL, version 3 or later, with no warranty. Source code: github.com/Night114514/dnscrypt-proxy-root. The license text and third-party notices are in the module folder.</p>
+            </section>
+          </div>
         </section>
       </main>
+
+      <nav class="nav" aria-label="Pages" data-i18n-label="pages">
+        <a href="#overview"><span class="pill"><svg class="i"><use href="#home"></use></svg><svg class="i"><use href="#home_fill"></use></svg></span><span data-i18n="overview">Overview</span></a>
+        <a href="#lists"><span class="pill"><svg class="i"><use href="#rule"></use></svg></span><span data-i18n="lists">Lists</span></a>
+        <a href="#statistics"><span class="pill"><svg class="i"><use href="#bar_chart"></use></svg></span><span data-i18n="statistics">Statistics</span></a>
+        <a href="#settings"><span class="pill"><svg class="i"><use href="#settings"></use></svg><svg class="i"><use href="#settings_fill"></use></svg></span><span data-i18n="settings">Settings</span></a>
+      </nav>
     </div>
 
-    <div class="toast-region" id="toastRegion" aria-live="assertive" aria-atomic="true"></div>
-    <noscript>This WebUI requires JavaScript. The service itself continues to run independently.</noscript>
+    <dialog id="problem" aria-labelledby="problemTitle">
+      <h2 id="problemTitle"></h2>
+      <pre id="problemText"></pre>
+      <footer><button type="button" id="problemLogsButton" data-i18n="viewLogs">View logs</button><button type="button" data-close data-i18n="close">Close</button></footer>
+    </dialog>
+    <dialog id="addSubscription" aria-labelledby="addSubscriptionTitle">
+      <h2 id="addSubscriptionTitle" data-i18n="addSubscription">Add a subscription</h2>
+      <p data-i18n="addSubscriptionText">Hosts files, Adblock domain rules (||example.com^) and plain domain lists work. Other rules are skipped.</p>
+      <label class="field"><span data-i18n="addresses">HTTPS addresses, one per line</span><textarea id="subscriptionUrls" rows="4" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></label>
+      <p class="wrong" id="subscriptionUrlsProblem" role="alert"></p>
+      <footer><button type="button" data-close data-i18n="cancel">Cancel</button><button type="button" id="addSubscriptionButton" data-i18n="add">Add</button></footer>
+    </dialog>
+    <dialog id="subscription" aria-labelledby="subscriptionTitle">
+      <h2 id="subscriptionTitle"></h2>
+      <p class="address" id="subscriptionUrl"></p>
+      <p id="subscriptionRules"></p>
+      <footer><button type="button" id="deleteSubscriptionButton" class="danger" data-i18n="delete">Delete</button><button type="button" data-close autofocus data-i18n="close">Close</button></footer>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle"></h2>
+      <p class="address" id="confirmName"></p>
+      <p id="confirmText"></p>
+      <footer><button type="button" data-close data-i18n="cancel">Cancel</button><button type="button" id="confirmButton"></button></footer>
+    </dialog>
+    <dialog id="appearance" aria-labelledby="appearanceTitle">
+      <h2 id="appearanceTitle" data-i18n="appearance">Appearance</h2>
+      <div class="options" role="radiogroup" aria-labelledby="appearanceTitle">
+        <label><input class="radio" type="radio" name="theme" value=""><span data-i18n="automatic">Automatic</span></label>
+        <label><input class="radio" type="radio" name="theme" value="light"><span data-i18n="light">Light</span></label>
+        <label><input class="radio" type="radio" name="theme" value="dark"><span data-i18n="dark">Dark</span></label>
+      </div>
+      <footer><button type="button" data-close data-i18n="close">Close</button></footer>
+    </dialog>
+    <dialog id="language" aria-labelledby="languageTitle">
+      <h2 id="languageTitle" data-i18n="language">Language</h2>
+      <div class="options" role="radiogroup" aria-labelledby="languageTitle">
+        <label><input class="radio" type="radio" name="language" value="en"><span lang="en">English</span></label>
+        <label><input class="radio" type="radio" name="language" value="zh-Hant"><span lang="zh-Hant">繁體中文</span></label>
+        <label><input class="radio" type="radio" name="language" value="zh-Hans"><span lang="zh-Hans">简体中文</span></label>
+      </div>
+      <footer><button type="button" data-close data-i18n="close">Close</button></footer>
+    </dialog>
+
+    <div class="toast" id="toast" role="status"></div>
+    <noscript>This page needs JavaScript. The service itself runs without it.</noscript>
   </body>
 </html>

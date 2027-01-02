@@ -81,6 +81,7 @@ assert.doesNotMatch(shippedJavaScript,
 for (const legalPath of [
   'LICENSE',
   'THIRD_PARTY_NOTICES.md',
+  'LICENSES/Apache-2.0.txt',
   'LICENSES/GPL-3.0-or-later.txt',
   'LICENSES/ISC-dnscrypt-proxy.txt',
 ]) {
@@ -112,6 +113,8 @@ assert.match(notices, /37063225d4f344a8f41de8201f679e57098cb7e6/,
   'Magisk source revision is not pinned in third-party notices');
 assert.match(notices, /`GPL-3\.0-or-later`/,
   'the copied Magisk installer license is not identified precisely');
+assert.match(notices, /^## Material Symbols$/m, 'the source of the WebUI icons is not stated');
+assert.match(notices, /`Apache-2\.0`/, 'the license of the WebUI icons is not identified precisely');
 
 const autoUpdate = read('.github/workflows/auto-update.yml');
 assert.match(autoUpdate, /ref:\s+\$\{\{ github\.sha \}\}/,

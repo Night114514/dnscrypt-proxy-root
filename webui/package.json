@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "node build.mjs --check",
-    "test": "node ../tests/test-webui-bridge.js"
+    "test": "node ../tests/test-webui-bridge.js && node ../tests/test-webui-page.js"
   },
   "dependencies": {},
   "devDependencies": {}

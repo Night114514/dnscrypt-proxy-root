@@ -21,6 +21,34 @@ SUBSCRIPTION_TOTAL_MAX_BYTES=33554432
 SUBSCRIPTION_GENERATED_MAX_BYTES=33554432
 SUBSCRIPTION_FINAL_MAX_BYTES=33554432
 
+# blocked-names.txt holds the user's own rules and the rules generated from
+# subscriptions, which stand between these markers.
+SUBSCRIPTION_BEGIN='## BEGIN dnscrypt-proxy-root managed subscriptions'
+SUBSCRIPTION_END='## END dnscrypt-proxy-root managed subscriptions'
+
+# awk: sets "generated" for each line of that part. Older releases wrote it
+# without markers, from its header to the end of the file.
+AWK_GENERATED_LINES='
+  FNR == 1 { managed = legacy = 0 }
+  $0 == begin { managed = 1 }
+  !managed && /^## Auto-generated from subscriptions on / { legacy = 1 }
+  { generated = managed || legacy || $0 == end }
+  $0 == end { managed = 0 }
+'
+
+# awk: a JSON string. Needs LC_ALL=C.
+AWK_JSON_STRING='
+  function quoted(text,   i, c, out) {
+    gsub(/[^ -~]/, "?", text)
+    out = "\""
+    for (i = 1; i <= length(text); i++) {
+      c = substr(text, i, 1)
+      out = out (c == "\\" || c == "\"" ? "\\" : "") c
+    }
+    return out "\""
+  }
+'
+
 # Tag the clock source so a disappearing uptime source cannot mix clock epochs.
 # Linux/Android uptime is independent of wall-clock adjustments (10 ms on most
 # kernels). Keep realtime only as a fallback, clamped by dns_test below.
@@ -1104,6 +1132,22 @@ config_module_listener_is_safe() {
   ' "$1"
 }
 
+# Prints the errors dnscrypt-proxy wrote to a log since a marker, at most three.
+logged_errors_since() {
+  awk -v marker="$1" '
+    index($0, marker) { found = 1; next }
+    found && count < 3 && match($0, /\[(FATAL|CRITICAL|ERROR)\] /) {
+      print substr($0, RSTART + RLENGTH, 300)
+      count++
+    }
+  ' "$2" 2>/dev/null
+}
+
+# The reason of the last failed check, as a line below the message of a command.
+print_config_check_reason() {
+  [ -z "$CONFIG_CHECK_REASON" ] || printf '%s\n' "$CONFIG_CHECK_REASON"
+}
+
 validate_dnscrypt_config() {
   _validate_config_path="$1"
   _validate_log_path="$2"
@@ -1111,9 +1155,11 @@ validate_dnscrypt_config() {
   _validate_list_source="${4:-$CONFIG_DIR}"
   case "$_validate_marker_prefix" in ""|*[!A-Za-z0-9_-]*) return 1 ;; esac
   CONFIG_CHECK_FAILURE=none
+  CONFIG_CHECK_REASON=
   if ! config_module_listener_is_safe "$_validate_config_path"; then
     CONFIG_CHECK_FAILURE=listener_contract_invalid
-    log_msg "$_validate_log_path" "Module configuration requires exactly one listener: $DEFAULT_LISTEN."
+    CONFIG_CHECK_REASON="Module configuration requires exactly one listener: $DEFAULT_LISTEN."
+    log_msg "$_validate_log_path" "$CONFIG_CHECK_REASON"
     return 1
   fi
   _validate_marker="$_validate_marker_prefix=$$-$(date +%s 2>/dev/null || echo 0)"
@@ -1137,7 +1183,10 @@ validate_dnscrypt_config() {
       log_msg "$_validate_log_path" \
         "The UID3003-traversable runtime tree is unavailable or unsafe."
       ;;
-    *) CONFIG_CHECK_FAILURE=$(classify_start_failure_since "$_validate_marker" "$_validate_log_path") ;;
+    *)
+      CONFIG_CHECK_FAILURE=$(classify_start_failure_since "$_validate_marker" "$_validate_log_path")
+      CONFIG_CHECK_REASON=$(logged_errors_since "$_validate_marker" "$_validate_log_path")
+      ;;
   esac
   return 1
 }
@@ -2048,6 +2097,7 @@ save_config_b64() {
   fi
   if ! validate_dnscrypt_config "$_save_stage" "$CONTROL_LOG" dnscrypt-save-check; then
     echo "dnscrypt-proxy rejected the new configuration ($CONFIG_CHECK_FAILURE). Original file was kept."
+    print_config_check_reason
     rm -f "$_save_stage"
     return 1
   fi
@@ -2083,13 +2133,22 @@ save_config_b64() {
   echo "Configuration saved. Backup: $backup"
 }
 
+# The text of a setting in a section of the configuration: $1 section, $2 key
+toml_section_text() {
+  sed -n "/^[[:space:]]*\[$1\]/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
+    | sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
+    | head -n 1
+}
+
+# dnscrypt-proxy logs queries only if this section names a file.
+query_log_is_on() {
+  [ -n "$(toml_section_text query_log file)" ]
+}
+
 # Resolve data-log paths from the root-only canonical TOML. The daemon's main
 # log is intentionally left on inherited stderr and captured in service.log.
 toml_section_log_path() {
-  _section="$1"
-  _file=$(sed -n "/^[[:space:]]*\[$_section\][[:space:]]*$/,/^[[:space:]]*\[/p" "$CONFIG_FILE" 2>/dev/null \
-    | sed -n "s/^[[:space:]]*file[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
-    | head -n 1)
+  _file=$(toml_section_text "$1" file)
   [ -n "$_file" ] || return 1
   case "$_file" in
     ../data/[A-Za-z0-9_.-]*)
@@ -2660,6 +2719,7 @@ set_resolvers() {
   if ! validate_dnscrypt_config "$_resolver_stage" "$CONTROL_LOG" dnscrypt-resolver-check; then
     rm -f "$_resolver_stage"
     echo "dnscrypt-proxy rejected the resolver list ($CONFIG_CHECK_FAILURE); original file was kept."
+    print_config_check_reason
     return 1
   fi
   if ! secure_config_temp_valid "$_resolver_stage" "$_resolver_stage_identity" "$(managed_config_mode)" \
@@ -3011,6 +3071,7 @@ quick_mode() {
   if ! validate_dnscrypt_config "$_quick_stage" "$CONTROL_LOG" dnscrypt-quick-check; then
     rm -f "$_quick_stage" "$_quick_backup"
     echo "dnscrypt-proxy rejected the staged preset ($CONFIG_CHECK_FAILURE); original file was kept."
+    print_config_check_reason
     return 1
   fi
   if ! secure_config_temp_valid "$_quick_stage" "$_quick_stage_identity" "$(managed_config_mode)"; then
@@ -3395,6 +3456,7 @@ import_config_b64() {
     rm -f "$_import_config_stage"
     rm -rf "$_import_dir"
     echo "dnscrypt-proxy rejected the imported generation ($CONFIG_CHECK_FAILURE)."
+    print_config_check_reason
     return 1
   fi
   secure_config_temp_valid "$_import_config_stage" "$_import_stage_identity" \
@@ -3646,12 +3708,66 @@ save_subscriptions_b64() {
 
 list_target_for_kind() {
   case "$1" in
-    blocked-names) printf '%s\n' "$CONFIG_DIR/blocked-names.txt" ;;
+    blocked-names|own-blocked-names) printf '%s\n' "$CONFIG_DIR/blocked-names.txt" ;;
     allowed-names) printf '%s\n' "$CONFIG_DIR/allowed-names.txt" ;;
     blocked-ips) printf '%s\n' "$CONFIG_DIR/blocked-ips.txt" ;;
     allowed-ips) printf '%s\n' "$CONFIG_DIR/allowed-ips.txt" ;;
     *) return 1 ;;
   esac
+}
+
+# Prints a part of each file, for example: blocklist_parts part=own FILE
+# part=generated FILE. Blank lines at the end of the own rules are left out.
+blocklist_parts() {
+  LC_ALL=C awk -v begin="$SUBSCRIPTION_BEGIN" -v end="$SUBSCRIPTION_END" "$AWK_GENERATED_LINES"'
+    FNR == 1 || generated { blank = "" }
+    generated != (part == "generated") { next }
+    !generated && /^[ \t\r]*$/ { blank = blank $0 "\n"; next }
+    { print (generated && own ? "\n" : blank) $0; blank = ""; own = !generated }
+  ' "$@"
+}
+
+# One JSON object: own rules per list, and rules per subscription since the last
+# update. "rules" is null for a subscription that is not in the blocklist yet, and
+# "removed" counts the ones that are still in it after they were deleted. Generated
+# rules without a subscription count as one of these: the next update removes them.
+list_summary() {
+  ensure_config || { echo '{"error":"unsafe_configuration"}'; return 1; }
+  {
+    [ ! -f "$CONFIG_DIR/subscriptions.json" ] \
+      || subscriptions_json_to_pairs "$CONFIG_DIR/subscriptions.json" 2>/dev/null \
+      || echo invalid
+  } | LC_ALL=C awk -v begin="$SUBSCRIPTION_BEGIN" -v end="$SUBSCRIPTION_END" \
+    "$AWK_JSON_STRING$AWK_GENERATED_LINES"'
+    list == "subscriptions" {
+      if (!match($0, /\|(true|false)$/)) { invalid = 1; next }
+      url[++count] = substr($0, 1, RSTART - 1)
+      enabled[count] = substr($0, RSTART + 1)
+      configured[url[count]] = 1
+      next
+    }
+    generated && /^## Auto-generated from subscriptions on [0-9-]+$/ { updated = $NF; next }
+    generated && /^# subscription-[0-9]+: / { source = $3; rules[source] += 0; next }
+    /^[ \t\r]*(#|$)/ { next }
+    generated { rules[source]++; next }
+    { own[list]++ }
+    END {
+      kinds = split("blocked-names allowed-names blocked-ips allowed-ips", kind, " ")
+      for (i = 1; i <= kinds; i++) {
+        lists = lists (i > 1 ? "," : "") quoted(kind[i]) ":" own[kind[i]] + 0
+      }
+      for (i = 1; i <= count; i++) {
+        subscriptions = subscriptions (i > 1 ? "," : "") "{\"url\":" quoted(url[i]) \
+          ",\"enabled\":" enabled[i] ",\"rules\":" (url[i] in rules ? rules[url[i]] : "null") "}"
+      }
+      for (source in rules) if (!(source in configured)) removed++
+      print "{\"own\":{" lists "},\"updated\":" quoted(updated) ",\"subscriptions\":" \
+        (invalid ? "null" : "[" subscriptions "]") ",\"removed\":" removed + 0 "}"
+    }
+  ' list=subscriptions - list=blocked-names "$CONFIG_DIR/blocked-names.txt" \
+    list=allowed-names "$CONFIG_DIR/allowed-names.txt" \
+    list=blocked-ips "$CONFIG_DIR/blocked-ips.txt" \
+    list=allowed-ips "$CONFIG_DIR/allowed-ips.txt"
 }
 
 get_list() {
@@ -3668,7 +3784,11 @@ get_list() {
     echo "The requested canonical list is unsafe."
     return 1
   }
-  cat "$_get_list_target"
+  if [ "$2" = own-blocked-names ]; then
+    blocklist_parts part=own "$_get_list_target"
+  else
+    cat "$_get_list_target"
+  fi
 }
 
 save_list_b64() {
@@ -3715,6 +3835,18 @@ save_list_b64() {
     rm -f "$_list_tmp"
     echo "List exceeds the 10 MiB safety limit."
     return 1
+  fi
+  if [ "$_list_kind" = own-blocked-names ]; then
+    _list_own="$RUN_DIR/list.$$.own"
+    if ! mv -f "$_list_tmp" "$_list_own" \
+      || ! managed_config_input_is_trusted "$_list_target" \
+      || ! blocklist_parts part=own "$_list_own" part=generated "$_list_target" > "$_list_tmp" \
+      || ! subscription_file_within_limit "$_list_tmp" "$SUBSCRIPTION_FINAL_MAX_BYTES"; then
+      rm -f "$_list_own" "$_list_tmp"
+      echo "Failed to join the own rules with the subscriptions; the list was not changed."
+      return 1
+    fi
+    rm -f "$_list_own"
   fi
   prepare_managed_input_for_proxy "$_list_tmp" || {
     rm -f "$_list_tmp"
@@ -3924,8 +4056,6 @@ apply_subscriptions() {
   [ ! -f "$CONFIG_DIR/subscriptions.json" ] && { echo "No subscriptions configured."; return 0; }
   _subs_file="$CONFIG_DIR/subscriptions.json"
   _merged="$CONFIG_DIR/blocked-names.txt"
-  _begin_marker='## BEGIN dnscrypt-proxy-root managed subscriptions'
-  _end_marker='## END dnscrypt-proxy-root managed subscriptions'
   _pairs_file="$RUN_DIR/subscription-pairs.$$"
   _download_file="$RUN_DIR/subscription-download.$$"
   _counts_file="$RUN_DIR/subscription-counts.$$"
@@ -3959,7 +4089,7 @@ apply_subscriptions() {
     echo "Enabled subscription count exceeds the $SUBSCRIPTION_MAX_ENABLED limit; previous blocklist kept."
     return 1
   fi
-  if ! printf '%s\n' "$_begin_marker" > "$_generated_file" \
+  if ! printf '%s\n' "$SUBSCRIPTION_BEGIN" > "$_generated_file" \
     || ! printf '## Auto-generated from subscriptions on %s\n' "$(date +%Y-%m-%d)" >> "$_generated_file"; then
     cleanup_subscription_transaction
     rm -f "$_subs_backup"
@@ -4029,7 +4159,7 @@ apply_subscriptions() {
     echo "Failed to apply subscriptions; the previous blocklist was kept. Reason: $_download_reason."
     return 1
   fi
-  if ! printf '%s\n' "$_end_marker" >> "$_generated_file" \
+  if ! printf '%s\n' "$SUBSCRIPTION_END" >> "$_generated_file" \
     || ! subscription_file_within_limit "$_generated_file" "$SUBSCRIPTION_GENERATED_MAX_BYTES"; then
     cleanup_subscription_transaction
     rm -f "$_subs_backup"
@@ -4037,16 +4167,7 @@ apply_subscriptions() {
     return 1
   fi
 
-  # Preserve manual rules outside the managed section. For the legacy format,
-  # the old auto-generated header always began a tail section, so discard that
-  # tail once during migration instead of retaining stale subscription rules.
-  awk -v begin="$_begin_marker" -v end="$_end_marker" '
-    $0 == begin { managed=1; next }
-    $0 == end { managed=0; next }
-    !managed && /^## Auto-generated from subscriptions on / { legacy=1; next }
-    managed || legacy { next }
-    { print }
-  ' "$_subs_backup" 2>/dev/null > "$_user_file" || {
+  blocklist_parts part=own "$_subs_backup" 2>/dev/null > "$_user_file" || {
     cleanup_subscription_transaction
     rm -f "$_subs_backup"
     return 1
@@ -4101,72 +4222,125 @@ apply_subscriptions() {
   echo "Subscriptions applied. Total entries: $_count"
 }
 
-empty_query_stats() {
-  echo '{"totalQueries":0,"blockedCount":0,"blockRate":0,"uniqueDomains":0,"topDomains":[],"topBlocked":[],"timeline":[]}'
+# Prints the statistics of the query-log rows on stdin.
+# $1: all or today. $2: the current day. $3: on, or why there are no rows.
+# Official TSV fields: timestamp, client_ip, query_name, query_type,
+# return_code, duration, server, relay. A query is blocked only when the
+# return-code field is exactly REJECT or DROP.
+summarize_query_log() {
+  LC_ALL=C awk -F '\t' -v range="$1" -v day="$2" -v logging="$3" "$AWK_JSON_STRING"'
+    function top(counts,   n, name, best, list) {
+      for (n = 0; n < 5; n++) {
+        best = ""
+        for (name in counts) {
+          if (best == "" || counts[name] > counts[best] \
+              || (counts[name] == counts[best] && name < best)) best = name
+        }
+        if (best == "") break
+        list = list (n ? "," : "") "{\"domain\":" quoted(best) ",\"count\":" counts[best] "}"
+        delete counts[best]
+      }
+      return "[" list "]"
+    }
+    # Health checks and dnscrypt-proxy -resolve, which the module runs every
+    # minute, are logged too. They come from this address and are not traffic.
+    function own_check(name, time,   seconds) {
+      if (name == "use-application-dns.net") return 1
+      seconds = substr(time, 13, 2) * 3600 + substr(time, 16, 2) * 60 + substr(time, 19, 2)
+      if (name == "resolver.dnscrypt.info") {
+        resolving = 1
+        began = seconds
+        return 1
+      }
+      if (!resolving) return 0
+      if ((seconds - began + 86400) % 86400 > 10) return resolving = 0
+      return name == "dns.google" || name ~ /\.(in-addr|ip6)\.arpa$/ \
+        || name == "nonexistent-zone.dnscrypt-test" || name == "dnssec-failed.org"
+    }
+    NF < 5 { next }
+    $2 == "127.0.0.1" && own_check($3, $1) { next }
+    range == "today" && substr($1, 2, 10) != day { next }
+    {
+      if (!total++) since = substr($1, 2, 19)
+      if (!queries[$3]++) unique++
+      hour = substr($1, 13, 2)
+      hourly[hour]++
+    }
+    $5 == "REJECT" || $5 == "DROP" {
+      blocked++
+      refused[$3]++
+      hourly_blocked[hour]++
+    }
+    END {
+      for (i = 0; i < 24 && total; i++) {
+        hour = sprintf("%02d", i)
+        timeline = timeline (i ? "," : "") "{\"hour\":\"" hour "\",\"queries\":" hourly[hour] + 0 \
+          ",\"blocked\":" hourly_blocked[hour] + 0 "}"
+      }
+      print "{\"range\":\"" range "\",\"day\":\"" day "\",\"logging\":\"" logging \
+        "\",\"since\":" quoted(since) ",\"totalQueries\":" total + 0 \
+        ",\"blockedCount\":" blocked + 0 \
+        ",\"blockRate\":" sprintf("%.1f", total ? blocked * 100 / total : 0) \
+        ",\"uniqueDomains\":" unique + 0 ",\"topDomains\":" top(queries) \
+        ",\"topBlocked\":" top(refused) ",\"timeline\":[" timeline "]}"
+    }
+  '
+}
+
+# The full query logs that dnscrypt-proxy put aside, decompressed. It starts a new
+# file at 10 MB, so they can hold the larger part of today. $1: query log.
+# $2: only those put aside on this day.
+archived_query_logs() {
+  _archive_extension=
+  case "${1##*/}" in *.*) _archive_extension=.${1##*.} ;; esac
+  for _archive in "${1%"$_archive_extension"}-${2:-}"*T*"$_archive_extension"*; do
+    case "$_archive" in
+      # Until the compression ends, only the uncompressed file is complete.
+      *.gz) [ ! -e "${_archive%.gz}" ] || continue ;;
+    esac
+    _archive_copy=$(snapshot_dnscrypt_data_log "$_archive" 2>/dev/null) || continue
+    case "$_archive" in
+      *.gz)
+        if has_cmd gzip; then
+          bounded_diagnostic_command 8 gzip -dc "$_archive_copy"
+        else
+          busybox_cmd gzip -dc "$_archive_copy"
+        fi 2>/dev/null | tail -c 16777216
+        ;;
+      *) cat "$_archive_copy" ;;
+    esac
+    rm -f "$_archive_copy"
+  done
 }
 
 query_stats() {
+  _stats_range=${2:-all}
+  _stats_today=$(date +%Y-%m-%d)
+  case "$_stats_range" in
+    all) _stats_day= ;;
+    today) _stats_day=$_stats_today ;;
+    *) echo '{"error":"invalid_range"}'; return 1 ;;
+  esac
   ensure_config || { echo '{"error":"unsafe_configuration"}'; return 1; }
-  if ! grep -q '^[[:space:]]*\[query_log\][[:space:]]*$' "$CONFIG_FILE" 2>/dev/null; then
-    empty_query_stats
-    return 0
+  if ! query_log_is_on; then
+    summarize_query_log "$_stats_range" "$_stats_today" off < /dev/null
+    return
   fi
-  _query_format=$(sed -n '/^[[:space:]]*\[query_log\][[:space:]]*$/,/^[[:space:]]*\[/p' "$CONFIG_FILE" 2>/dev/null \
-    | sed -n "s/^[[:space:]]*format[[:space:]]*=[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" \
-    | head -n 1)
-  [ -n "$_query_format" ] || _query_format="tsv"
-  if [ "$_query_format" != "tsv" ]; then
-    log_msg "$CONTROL_LOG" "query-stats supports TSV query logs; configured format is $_query_format."
-    empty_query_stats
-    return 0
-  fi
-  QUERY_LOG=$(query_log_path 2>/dev/null || true)
-  if [ ! -e "$QUERY_LOG" ] && [ ! -L "$QUERY_LOG" ]; then
-    empty_query_stats
-    return 0
-  fi
-  if ! log_file_is_safe_for_read "$QUERY_LOG"; then
-    echo '{"error":"unsafe_query_log"}'
-    return 1
+  _query_format=$(toml_section_text query_log format)
+  QUERY_LOG=$(query_log_path)
+  if [ -z "$QUERY_LOG" ] || [ "${_query_format:-tsv}" != tsv ]; then
+    summarize_query_log "$_stats_range" "$_stats_today" unsupported < /dev/null
+    return
   fi
   _query_snapshot=$(snapshot_dnscrypt_data_log "$QUERY_LOG" 2>/dev/null) || {
     echo '{"error":"unsafe_query_log"}'
     return 1
   }
-  if [ ! -s "$_query_snapshot" ]; then
-    rm -f "$_query_snapshot"
-    empty_query_stats
-    return 0
-  fi
-  # Official TSV fields: timestamp, client_ip, query_name, query_type,
-  # return_code, duration, server, relay. A query is blocked only when the
-  # return-code field is exactly REJECT or DROP.
-  total=$(awk -F'\t' 'NF >= 5 { n++ } END { print n + 0 }' "$_query_snapshot" 2>/dev/null)
-  blocked=$(awk -F'\t' 'NF >= 5 && ($5 == "REJECT" || $5 == "DROP") { n++ } END { print n + 0 }' "$_query_snapshot" 2>/dev/null)
-  total=${total:-0}
-  blocked=${blocked:-0}
-  if [ "$total" -gt 0 ]; then
-    rate=$(awk -v total="$total" -v blocked="$blocked" 'BEGIN { printf "%.1f", blocked * 100 / total }')
-  else
-    rate="0.0"
-  fi
-  unique=$(awk -F'\t' 'NF >= 5 { print $3 }' "$_query_snapshot" 2>/dev/null | sort -u | wc -l || echo 0)
-  # Top domains
-  top_domains=$(awk -F'\t' 'NF >= 5 { print $3 }' "$_query_snapshot" 2>/dev/null \
-    | sort | uniq -c | sort -rn | head -5 \
-    | awk '{ count=$1; $1=""; sub(/^[[:space:]]+/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "{\"domain\":\"%s\",\"count\":%d},", $0, count }')
-  top_domains="[${top_domains%,}]"
-  # Top blocked
-  top_blocked=$(awk -F'\t' 'NF >= 5 && ($5 == "REJECT" || $5 == "DROP") { print $3 }' "$_query_snapshot" 2>/dev/null \
-    | sort | uniq -c | sort -rn | head -5 \
-    | awk '{ count=$1; $1=""; sub(/^[[:space:]]+/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "{\"domain\":\"%s\",\"count\":%d},", $0, count }')
-  top_blocked="[${top_blocked%,}]"
-  # Timeline by hour
-  timeline=$(awk -F'\t' 'NF >= 5 { h=substr($1, 13, 2); if (h ~ /^[0-2][0-9]$/) { total[h]++; if ($5 == "REJECT" || $5 == "DROP") blocked[h]++ } } END { for (i=0; i<24; i++) { hh=sprintf("%02d", i); printf "{\"hour\":\"%s\",\"queries\":%d,\"blocked\":%d},", hh, total[hh]+0, blocked[hh]+0 } }' "$_query_snapshot" 2>/dev/null)
-  timeline="[${timeline%,}]"
+  { archived_query_logs "$QUERY_LOG" "$_stats_day"; cat "$_query_snapshot"; } \
+    | summarize_query_log "$_stats_range" "$_stats_today" on
+  _stats_status=$?
   rm -f "$_query_snapshot"
-  printf '{"totalQueries":%d,"blockedCount":%d,"blockRate":%s,"uniqueDomains":%d,"topDomains":%s,"topBlocked":%s,"timeline":%s}\n' \
-    "$total" "$blocked" "$rate" "$unique" "$top_domains" "$top_blocked" "$timeline"
+  return "$_stats_status"
 }
 
 # Generate a random DNS label made only of [a-z0-9-] characters.
@@ -4208,7 +4382,7 @@ leak_test() {
     return 0
   }
   # Query log must be enabled for the comparison to work.
-  if ! grep -q '^[[:space:]]*\[query_log\]' "$CONFIG_FILE" 2>/dev/null; then
+  if ! query_log_is_on; then
     echo '{"status":"error","reason":"query_log_disabled"}'
     return 0
   fi
@@ -4224,7 +4398,7 @@ leak_test() {
   # nx.log captures NXDOMAIN responses; random subdomains resolve to NXDOMAIN, so
   # searching both logs avoids a false "leaking" verdict.
   _nxlog=""
-  if grep -q '^[[:space:]]*\[nx_log\][[:space:]]*$' "$CONFIG_FILE" 2>/dev/null; then
+  if grep -q '^[[:space:]]*\[nx_log\]' "$CONFIG_FILE" 2>/dev/null; then
     _nxlog=$(nx_log_path 2>/dev/null || true)
     if [ -n "$_nxlog" ] && { [ -e "$_nxlog" ] || [ -L "$_nxlog" ]; } \
       && ! log_file_is_safe_for_read "$_nxlog"; then
@@ -4367,7 +4541,7 @@ case "$ACTION" in
     ;;
   save-config-b64) save_config_b64 "$@" ;;
   logs) show_logs "$@" ;;
-  query-stats) query_stats ;;
+  query-stats) query_stats "$@" ;;
   dns-test) dns_test "$@" ;;
   leak-test) leak_test ;;
   list-resolvers) list_resolvers ;;
@@ -4380,12 +4554,13 @@ case "$ACTION" in
   export-config) export_config ;;
   import-config-b64) import_config_b64 "$@" ;;
   get-subscriptions) get_subscriptions ;;
+  list-summary) list_summary ;;
   get-list) get_list "$@" ;;
   save-list-b64) save_list_b64 "$@" ;;
   save-subscriptions-b64) save_subscriptions_b64 "$@" ;;
   apply-subscriptions) apply_subscriptions ;;
   *)
-    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|check-ipv6-dns|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
+    echo "Usage: $0 {start|stop|shutdown-stop|restart|status|health|service-state|probe-upstream|check-ipv6-dns|apply-iptables|remove-iptables|get-dns-mode|set-dns-mode|update|check-update|auto-update|get-config|save-config-b64|list-summary|get-list|save-list-b64|logs|query-stats|dns-test|leak-test|list-resolvers|set-resolvers|ping-resolver|ping-all|protocol-status|quick-mode|get-mode|export-config|import-config-b64|get-subscriptions|save-subscriptions-b64|apply-subscriptions}"
     exit 1
     ;;
 esac

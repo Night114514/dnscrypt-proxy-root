@@ -2,12 +2,42 @@
 
 ## Unreleased
 
+### WebUI
+
+- Rebuild the WebUI in the style of Material 3 Expressive, in English and both Chinese versions. It
+  takes its colours from the root manager and is light or dark like it, or as chosen in the settings.
+- Say in one sentence at the top whether DNS is protected, and offer the button that helps if not.
+  The overview also shows what was queried and blocked today.
+- Add subscriptions by their address, and switch or delete them one by one, instead of editing JSON.
+  Each shows how many rules it has.
+- Show your own blocked domains apart from those of the subscriptions, which can be too many for the
+  editor of a phone.
+- Show the statistics of today, or of everything that is still in the query log.
+- Close a dialog or go back one page with the back button of Android, and from every tab to the
+  overview first. Text that is not saved yet stays in the editor meanwhile.
+- Show an error where it happened until the next attempt, not only for a few seconds.
+
+### Commands
+
+- Add `list-summary`, which counts the rules of each list and subscription, and `query-stats today`.
+
+### Fixes
+
+- Leave the module's own checks out of the statistics. It tests its resolver every minute with more
+  than ten queries, which are logged like those of your apps and used to be counted with them.
+- Count queries in the log file that dnscrypt-proxy put aside at 10 MB. They were missing in the
+  statistics, which then started again at zero.
+- Stop adding a blank line to `blocked-names.txt` each time the subscriptions are updated.
+- Say why dnscrypt-proxy rejected a configuration, such as the line with the mistake. Until now there
+  was only the code `config_error`, and the reason had to be found in `control.log`.
+
 ### License
 
 - Change the license of the module from MIT to the GNU Affero General Public License, version 3 or
   later. v1.0.1 and older releases stay available under MIT. Bundled third-party files keep their own
   licenses.
 - Correct the license of the bundled Magisk installer script to GPL-3.0-or-later, as Magisk states it.
+- Add the Apache License 2.0 for the icons of the WebUI, which are Google's Material Symbols.
 
 ### Documentation
 

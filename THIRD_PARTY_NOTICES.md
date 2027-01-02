@@ -40,8 +40,22 @@ The module's updater verifies the upstream asset digest published with the
 release before installing it. An upstream checksum authenticates consistency
 with that release channel; it is not an independent project signature.
 
+## Material Symbols
+
+- Distributed files: the icons inside `webroot/index.html` and its source
+  `webui/src/index.html`
+- Upstream project: Material Symbols by Google,
+  <https://github.com/google/material-design-icons>
+- Source revision: `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`
+- Upstream path: `symbols/web/<name>/materialsymbolsrounded/`
+- Local modifications: only the path of each icon was copied, into one SVG element
+  with a `<symbol>` for each. `home_fill` and `settings_fill` are the filled
+  versions, and `power` is `power_settings_new`
+- License: Apache License, version 2.0 (`Apache-2.0`)
+- License text: `LICENSES/Apache-2.0.txt`
+
 ## WebUI
 
-The WebUI under `webui/src/` and its identical copy under `webroot/` use browser
-platform APIs only. The package manifest has no runtime or development
-dependencies.
+Apart from these icons, the WebUI under `webui/src/` and its identical copy under
+`webroot/` use browser platform APIs only. The package manifest has no runtime or
+development dependencies.

@@ -69,7 +69,9 @@ Run `sh $DPR <command>` in a root shell, with `DPR` set as in the README.
 | `list-resolvers`, `set-resolvers name1,name2` | Show or choose resolvers by name. |
 | `check-update`, `update` | Compare versions, or update dnscrypt-proxy. |
 | `export-config` | Print a backup. |
-| `dns-test example.com`, `leak-test`, `ping-all`, `query-stats` | [Diagnostics](#query-log-and-diagnostics). |
+| `list-summary` | Count your rules and those of each subscription. |
+| `query-stats [all\|today]` | [Statistics](#query-log-and-diagnostics) of the whole query log, or of today. |
+| `dns-test example.com`, `leak-test`, `ping-all` | [Diagnostics](#query-log-and-diagnostics). |
 
 The action button in the root manager starts the service, or stops it when it is running.
 
@@ -85,25 +87,22 @@ The action button in the root manager starts the service, or stops it when it is
 
 ## Saving and applying
 
-- **Save (pending)** only writes the file. The service keeps using the old version until it restarts.
-- **Save & restart** on the configuration page also restarts the service. If that fails, the new
-  configuration stays saved and the WebUI reports the error.
-- **Save + apply** on the lists page also restarts the service. If that fails, the previous list
-  comes back and the service starts with it again. While another change is waiting for a restart,
-  this button refuses to work; restart first.
+- **Save only** writes the file. The service keeps using the old version until it restarts.
+- **Save and apply** also restarts the service. What happens if it does not start:
+  - For a list, the previous list comes back and the service starts with it again. If other changes
+    were waiting for a restart too, everything stays saved instead.
+  - For the configuration file, the new version stays saved and the WebUI shows the error.
+- Text that is not saved yet stays in the editor until you close the WebUI.
 
 ## Lists and subscriptions
 
 There are four lists: `blocked-names.txt`, `allowed-names.txt`, `blocked-ips.txt`, and
 `allowed-ips.txt`. They use [dnscrypt-proxy's syntax](https://github.com/DNSCrypt/dnscrypt-proxy/wiki/Filters).
 
-Subscriptions are a JSON array. Every entry has exactly two fields:
-
-- `url`: an HTTPS address without spaces or quotation marks.
-- `enabled`: `true` or `false`, without quotation marks.
-
-**Download & merge** saves the subscriptions shown on the page, downloads the enabled ones, and puts
-their rules into a marked section of `blocked-names.txt`. Your own rules outside that section stay.
+The WebUI saves it at once when you add, delete, or switch a subscription, but the blocklist only
+changes with **Update subscriptions**. That downloads the enabled ones again and puts their rules into
+a marked section of `blocked-names.txt`. Your own rules outside that section stay. Under **Blocked
+domains**, the WebUI shows only your own.
 
 - Supported are hosts files, Adblock and AdGuard domain rules (`||example.com^`), plain domain lists,
   and dnscrypt-proxy's exact and wildcard rules. Other lines are skipped and counted in the result.
@@ -112,6 +111,8 @@ their rules into a marked section of `blocked-names.txt`. Your own rules outside
 - An Adblock exception cannot free a subdomain while the same list blocks its parent domain. Add that
   name to `allowed-names.txt` instead.
 - The WebUI can save, back up, and restore lists of up to about 8 MB.
+- `subscriptions.json` is a JSON array. Every entry has exactly two fields: `url`, an HTTPS address
+  without spaces or quotation marks, and `enabled`, which is `true` or `false`.
 
 ## Resolver presets
 
@@ -153,13 +154,19 @@ starts or when you run `update`.
 ## Query log and diagnostics
 
 - The query log and the log of names that do not exist are on by default. The statistics and the
-  sampled routing check need them. To stop logging, delete the sections `[query_log]` and `[nx_log]`
-  from the configuration and restart.
-- **Export logs** contains the status and the service, update, and control logs, not the query log.
-- The sampled routing check (`leak-test`) looks up four random names and searches for them in the
-  logs. It proves nothing about apps that use their own DNS, and it does not apply to `upstream_only`.
-- In `strict`, the second answer in the resolver comparison (`dns-test`) is redirected too, so it is
-  not a test without the module. The result says `policy_affected`.
+  check whether DNS goes through the module need them. To stop logging, delete the sections
+  `[query_log]` and `[nx_log]` from the configuration and restart.
+- The statistics cover today, or everything that is still in the log. dnscrypt-proxy starts a new file
+  at 10 MB and by default keeps one old file for up to 7 days; both files count. The module's own
+  checks are logged too, but not counted. In `upstream_only`, they have the same address as the
+  queries of your apps, so a few of those are left out as well: `use-application-dns.net`, and right
+  after a check `dns.google` and reverse lookups.
+- The exported logs contain the status and the service, update, and control logs, not the query log.
+- The check whether DNS goes through the module (`leak-test`) looks up four random names and searches
+  for them in the logs. It proves nothing about apps that use their own DNS, and it does not apply to
+  `upstream_only`.
+- In `strict`, the second answer in the comparison (`dns-test`) is redirected too, so it is not a test
+  without the module. The result says `policy_affected`.
 
 ## How strict works
 
@@ -178,7 +185,7 @@ Apps that use their own DoH or DoT, some VPNs, and separate network namespaces a
 
 ## Upgrading from old versions
 
-- **From v1.0.0 or older:** tap **Download & merge** once. Those versions did not convert hosts files
+- **From v1.0.0 or older:** tap **Update subscriptions** once. Those versions did not convert hosts files
   and Adblock lists, so these blocked nothing.
 - **From v0.9.0 or older:** write down or export your configuration, lists, and subscriptions first.
   The installer replaces them with defaults, because their files were not protected well enough to be
