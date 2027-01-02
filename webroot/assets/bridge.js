@@ -6,7 +6,7 @@
   const host = globalObject.window || globalObject;
   const controlScript = '/data/adb/modules/dnscrypt-proxy-root/scripts/dnscrypt-control.sh';
   const exitMarker = '__DPR_EXIT_7d393ba6__';
-  const listKinds = new Set(['blocked-names', 'allowed-names', 'blocked-ips', 'allowed-ips']);
+  const listKinds = new Set(['blocked-names', 'own-blocked-names', 'allowed-names', 'blocked-ips', 'allowed-ips']);
   let callbackCounter = 0;
   let lastCommand = Promise.resolve();
 
@@ -26,11 +26,12 @@
     'import-config-b64': [1, 1],
     'leak-test': [0, 0],
     'list-resolvers': [0, 0],
+    'list-summary': [0, 0],
     'logs': [0, 1],
     'ping-all': [0, 0],
     'ping-resolver': [1, 1],
     'protocol-status': [0, 0],
-    'query-stats': [0, 0],
+    'query-stats': [0, 1],
     'quick-mode': [1, 1],
     'remove-iptables': [0, 0],
     'restart': [0, 0],
@@ -202,6 +203,9 @@
     }
     if (action === 'save-list-b64' && args[2] !== undefined && args[2] !== 'apply') {
       throw new Error('Unknown list commit mode');
+    }
+    if (action === 'query-stats' && args.length && args[0] !== 'today' && args[0] !== 'all') {
+      throw new Error('Unknown range of statistics');
     }
   }
 

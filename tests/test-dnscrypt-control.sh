@@ -4330,10 +4330,12 @@ test_webui_relative_assets_and_android_source_invariants() {
     return 1
   fi
   asset_count=0
-  asset_paths=$(sed -n 's/.*\(src\|href\)="\.\/\([^"]*\)".*/\2/p' "$index_file")
+  asset_paths=$(sed -n 's/.*\(src\|href\)="\.\/\([^"]*\)".*/\2/p' "$index_file" | sort -u)
   for asset_path in $asset_paths; do
     case "$asset_path" in
       assets/*|icon.svg) ;;
+      # The root manager answers these two requests itself.
+      internal/colors.css|internal/insets.css) continue ;;
       *) fail "unexpected relative WebUI asset path: $asset_path"; return 1 ;;
     esac
     [ -f "$ROOT_DIR/webroot/$asset_path" ] || {
@@ -4345,6 +4347,10 @@ test_webui_relative_assets_and_android_source_invariants() {
   assert_eq 4 "$asset_count" "not all WebUI entry assets were checked" || return 1
   [ ! -d "$ROOT_DIR/webroot/addons" ] || {
     fail "legacy WebUI addons directory is still packaged"
+    return 1
+  }
+  [ ! -e "$ROOT_DIR/webroot/internal" ] || {
+    fail "the module replaces files of the root manager"
     return 1
   }
 

@@ -148,6 +148,9 @@ jobs:
       - name: Run WebUI bridge tests
         run: node tests/test-webui-bridge.js
 
+      - name: Run WebUI page tests
+        run: node tests/test-webui-page.js
+
       - name: Run release contract
         run: node tests/test-release.js
 

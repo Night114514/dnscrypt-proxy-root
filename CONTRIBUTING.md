@@ -27,6 +27,7 @@ Issues and pull requests are welcome in English or Chinese.
 ```sh
 node webui/build.mjs --check
 node tests/test-webui-bridge.js
+node tests/test-webui-page.js
 node tests/test-release.js
 TEST_SHELL_KIND=dash dash tests/test-dnscrypt-control.sh
 DNSCRYPT_UPDATE_INTERVAL_SECONDS=0 TEST_SHELL_KIND=dash dash tests/test-update-dnscrypt.sh
